@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Diagnostics;
+using System.Windows.Threading;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -17,12 +19,18 @@ public partial class MainWindow : Window
     private readonly PageStore _store;
     private readonly string _cacheDir;
     private readonly string _windowFile;
+    private readonly TeamsCapture _teams;
+    private readonly Dictionary<string, TeamsAssignment> _pendingTeamsAssignments = [];
+    private readonly Dictionary<string, TeamsCommand> _pendingTeamsCommands = [];
+    private readonly DispatcherTimer _teamsTimer = new() { Interval = TimeSpan.FromSeconds(30) };
 
     public MainWindow(PageStore store, string dataDir, string cacheDir)
     {
         InitializeComponent();
         _store = store;
         _cacheDir = cacheDir;
+        _teams = new TeamsCapture(dataDir);
+        _teamsTimer.Tick += async (_, _) => await PollTeamsAsync();
         _windowFile = Path.Combine(dataDir, "window.json");
         RestorePosition();
         Loaded += async (_, _) => await StartAsync();
@@ -33,6 +41,13 @@ public partial class MainWindow : Window
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
+    }
+
+    public void ShowTasks()
+    {
+        BringToFront();
+        if (!_store.IsClientView)
+            Web.CoreWebView2?.PostWebMessageAsJson("""{"event":"tasks"}""");
     }
 
     /// <summary>Tells the UI that a to-do was added from outside it.</summary>
@@ -60,6 +75,8 @@ public partial class MainWindow : Window
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.WebMessageReceived += OnMessage;
             core.Navigate($"https://{Host}/index.html");
+            _teamsTimer.Start();
+            _ = PollTeamsAsync();
         }
         catch (Exception ex)
         {
@@ -72,14 +89,34 @@ public partial class MainWindow : Window
 
     private sealed record Request(int Id, string Method, JsonElement Args);
 
-    private void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    private async Task PollTeamsAsync()
+    {
+        var before = (_teams.Account, _teams.Status);
+        if (await _teams.PollAsync() is { } batch)
+        {
+            foreach (var item in batch.Assignments) _pendingTeamsAssignments[item.Key] = item;
+            foreach (var item in batch.Commands) _pendingTeamsCommands[item.Key] = item;
+            if (_pendingTeamsAssignments.Count > 0 || _pendingTeamsCommands.Count > 0)
+                Web.CoreWebView2?.PostWebMessageAsJson("""{"event":"teamsReady"}""");
+        }
+        if (before != (_teams.Account, _teams.Status))
+            Web.CoreWebView2?.PostWebMessageAsJson("""{"event":"teamsChanged"}""");
+    }
+
+    private async void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (!IsOurs(e.Source)) return;
         var request = JsonSerializer.Deserialize<Request>(e.WebMessageAsJson, PageStore.Json)!;
         object reply;
         try
         {
-            reply = new { request.Id, Result = Handle(request) };
+            var result = request.Method switch
+            {
+                "teamsConnect" => await SetTeamsConnectionAsync(Args<OnArgs>(request).On),
+                "teamsSync" => await SyncTeamsAsync(),
+                _ => Handle(request),
+            };
+            reply = new { request.Id, Result = result };
         }
         catch (Exception ex)
         {
@@ -88,10 +125,47 @@ public partial class MainWindow : Window
         Web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(reply, PageStore.Json));
     }
 
+    private object TeamsView() => new { _teams.Account, _teams.Status, Inbox = _store.OpenTeamsInbox() };
+
+    private async Task<object> SetTeamsConnectionAsync(bool connect)
+    {
+        _store.OpenTeamsInbox();
+        await _teams.SetConnectionAsync(connect);
+        if (connect) _ = PollTeamsAsync();
+        return TeamsView();
+    }
+
+    private async Task<object> SyncTeamsAsync()
+    {
+        _store.OpenTeamsInbox();
+        await PollTeamsAsync();
+        return TeamsView();
+    }
+
     private object? Handle(Request request)
     {
         switch (request.Method)
         {
+            case "teamsApply":
+                var (inboxChanged, pageChanged) = _store.CaptureTeamsMessages(
+                    _pendingTeamsAssignments.Values, _pendingTeamsCommands.Values);
+                _pendingTeamsAssignments.Clear();
+                _pendingTeamsCommands.Clear();
+                if (inboxChanged) Web.CoreWebView2.PostWebMessageAsJson("""{"event":"teamsChanged"}""");
+                var date = Args<OpenArgs>(request).Date;
+                return pageChanged ? _store.Open(date) : null;
+            case "teamsView":
+                return TeamsView();
+            case "teamsDecision":
+                var decision = Args<TeamsDecisionArgs>(request);
+                return _store.DecideTeamsAssignment(decision.Key, decision.Decision);
+            case "teamsOpen":
+                var key = Args<IdArgs>(request).Id;
+                var inbox = _store.OpenTeamsInbox();
+                var assignment = inbox.Pending.Concat(inbox.Muted).FirstOrDefault(item => item.Key == key)
+                    ?? throw new InvalidOperationException("That assignment is no longer in the inbox.");
+                Process.Start(new ProcessStartInfo(assignment.Link) { UseShellExecute = true });
+                return null;
             case "open":
                 return _store.Open(Args<OpenArgs>(request).Date);
             case "save":
@@ -136,6 +210,7 @@ public partial class MainWindow : Window
     private static T Args<T>(Request request) => request.Args.Deserialize<T>(PageStore.Json)!;
 
     private sealed record OnArgs(bool On);
+    private sealed record TeamsDecisionArgs(string Key, string Decision);
     private sealed record ClientViewArgs(bool On, DayPage? Page);
     private sealed record HistoryArgs(DateOnly Month);
     private sealed record IdArgs(string Id);
@@ -197,6 +272,12 @@ public partial class MainWindow : Window
             return;
         }
         SavePosition();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _teamsTimer.Stop();
+        base.OnClosed(e);
     }
 
     private void SavePosition()

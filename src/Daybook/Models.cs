@@ -38,6 +38,8 @@ public sealed class TodoItem
 
     /// <summary>With someone else for now.</summary>
     public bool Waiting { get; set; }
+    public bool InProgress { get; set; }
+    public string? TeamsKey { get; set; }
 
     /// <summary>The <see cref="RepeatRule"/> this came from, if it repeats.</summary>
     public string? RepeatId { get; set; }

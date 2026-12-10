@@ -25,10 +25,12 @@ export function setDone(items: Item[], i: number, done: boolean) {
   items[i].done = done
   if (done) {
     items[i].waiting = false
+    items[i].inProgress = false
     const end = subtreeEnd(items, i)
     for (let j = i + 1; j < end; j++) {
       items[j].done = true
       items[j].waiting = false
+      items[j].inProgress = false
     }
   } else {
     reopenParents(items, i)

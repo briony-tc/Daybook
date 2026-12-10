@@ -103,6 +103,7 @@ public partial class App : Application
     {
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open Daybook", null, (_, _) => _window.BringToFront());
+        menu.Items.Add("Open Tasks", null, (_, _) => _window.ShowTasks());
         menu.Items.Add(HasQuickAddKey ? "Quick add (Ctrl+Alt+T)" : "Quick add", null, (_, _) => QuickAdd());
         menu.Items.Add(new Forms.ToolStripSeparator());
         var startup = new Forms.ToolStripMenuItem("Open when Windows starts") { CheckOnClick = true };

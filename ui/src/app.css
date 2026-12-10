@@ -55,6 +55,11 @@ li { list-style: none; }
 
 /* ---- The notebook ---- */
 .book { display: flex; align-items: flex-start; max-width: 900px; margin: 0 auto; padding: 24px 12px 40px 36px; }
+.task-book { max-width: 1180px; }
+.task-book .paper { background: var(--paper); padding-bottom: 24px; }
+@media (max-width: 620px) {
+  .task-book .paper { padding-left: 35px; padding-right: 12px; }
+}
 .paper {
   position: relative; flex: 1; min-width: 0; min-height: calc(100vh - 64px);
   padding: var(--row) 36px calc(var(--row) * 2) 64px;

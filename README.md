@@ -8,6 +8,7 @@ A daily to-do notebook for Windows. Each day starts on a fresh page, with anythi
 
 - **A fresh page each day:** unfinished categories and to-dos carry over; finished ones stay behind.
 - **Categories and sub-tasks:** collapse, recolour, and drag to reorder.
+- **Tasks board:** open **Tasks** from the notebook tabs or Daybook's tray menu. Drag today's tasks between To do, In progress, Blocked and Done, or use each card's status menu.
 - **Waiting on:** mark to-dos that are with someone else.
 - **Not today:** send a to-do to a later date.
 - **Repeats:** every day, weekdays, or a day of the week.
@@ -17,6 +18,16 @@ A daily to-do notebook for Windows. Each day starts on a fresh page, with anythi
 - **Quick add:** Ctrl+Alt+T from any app.
 
 Closing the window leaves Daybook by the clock so quick add keeps working. To quit, right-click its icon there.
+
+## Microsoft Teams
+
+Open **Tasks → Teams inbox** and connect with your work account. Daybook uses the same Microsoft Entra app registration as TaskBoard, with delegated permissions to read chats and identify your account.
+
+- Send a `#task` message to create your own to-do. When someone else sends a `#task` message and @mentions you, it goes to your inbox.
+- **Accept** adds the assignment to today's private Teams category. **Mute** hides that assignment in Daybook. Use **Muted assignments → Unmute** to restore it.
+- Quote a captured task in Teams and reply with `#done`, `#wip`, `#blocked`, `#todo` or `#delete` to update it in Daybook. Commands are read from your own replies.
+
+Daybook reads the recent messages from your 20 most recently active chats while it is running. TaskBoard's video-call background feature still runs from the separate TaskBoard tray app.
 
 ## Client view
 
@@ -34,6 +45,7 @@ Shows only the categories you choose, so you can share your list without a clien
 
 - every other category, including in quick add
 - past pages, search, Coming up and copy for stand-up
+- the Tasks board and Teams inbox
 - your own notes, such as "waiting since 8/12", and the ⋯ menu
 
 You can still tick things off and add to-dos. Categories you add while it's on are visible to the client.

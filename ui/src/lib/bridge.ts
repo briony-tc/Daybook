@@ -9,9 +9,25 @@ export function onChanged(handler: () => void) {
   changed = handler
 }
 let changed = () => {}
+let tasks = () => {}
+let teamsReady = () => {}
+export function onTeamsReady(handler: () => void) {
+  teamsReady = handler
+}
+export function onShowTasks(handler: () => void) {
+  tasks = handler
+}
+const teamsChanged = new Set<() => void>()
+export function onTeamsChanged(handler: () => void) {
+  teamsChanged.add(handler)
+  return () => { teamsChanged.delete(handler) }
+}
 
 webview.addEventListener('message', (e: { data: Reply & { event?: string } }) => {
   if (e.data.event === 'changed') return changed()
+  if (e.data.event === 'tasks') return tasks()
+  if (e.data.event === 'teamsReady') return teamsReady()
+  if (e.data.event === 'teamsChanged') return teamsChanged.forEach(handler => handler())
   waiting.get(e.data.id)?.(e.data)
   waiting.delete(e.data.id)
 })
