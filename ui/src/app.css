@@ -126,6 +126,10 @@ kbd { font: 500 12px/1 'Segoe UI', sans-serif; padding: 2px 5px; border-radius: 
 .tabs button:focus-visible { outline-offset: -2px; border-radius: 0 10px 10px 0; }
 .wd { font-weight: 600; }
 
+/* ---- Tooltips: a swipe of highlighter ---- */
+.tooltip { position: fixed; z-index: 7; padding: 0 10px; max-width: calc(100vw - 16px); border-radius: 9px 4px 11px 3px / 5px 12px 4px 10px; background: var(--marker); color: var(--ink); font-size: 14px; font-weight: 500; line-height: 26px; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 8px rgb(20 30 50 / 0.2); animation: tip 0.12s ease-out; }
+@keyframes tip { from { opacity: 0; } }
+
 /* ---- Messages ---- */
 .toasts { position: fixed; bottom: 20px; left: 50%; translate: -50% 0; display: grid; gap: 8px; justify-items: center; width: max-content; max-width: calc(100vw - 32px); z-index: 5; }
 .toast { display: flex; gap: 16px; align-items: center; background: #2a3052; color: #fff; padding: 8px 18px; border-radius: 10px; font-size: 16px; line-height: 24px; box-shadow: var(--shadow); max-width: 100%; }
@@ -167,6 +171,18 @@ kbd { font: 500 12px/1 'Segoe UI', sans-serif; padding: 2px 5px; border-radius: 
 .hits b { font-weight: 600; margin-right: 8px; }
 .hits button:hover .text { text-decoration: underline; text-underline-offset: 5px; }
 .found { background: color-mix(in srgb, var(--yellow) 55%, transparent); border-radius: 8px; }
+
+/* ---- Looking back ---- */
+.month { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.month button { width: 34px; height: 34px; border-radius: 8px; font-size: 28px; line-height: 30px; color: var(--accent); }
+.month button:hover:not(:disabled) { background: var(--rule); }
+.month button:disabled { opacity: 0.3; }
+.past h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: var(--row); }
+.past h2 button:hover { text-decoration: underline; text-underline-offset: 5px; }
+.past li { display: flex; align-items: flex-start; gap: 4px; padding-left: 8px; }
+.past li span { min-width: 0; overflow-wrap: anywhere; }
+.past b { font-weight: 600; margin-right: 8px; }
+.past .none { color: var(--pencil); }
 
 /* ---- Dragging ---- */
 .grip { position: absolute; left: -18px; width: 18px; height: var(--row); opacity: 0; cursor: grab !important; touch-action: none; background: radial-gradient(circle, var(--pencil) 1.4px, transparent 1.9px) center / 6px 6px; background-clip: content-box; padding: 9px 3px; }

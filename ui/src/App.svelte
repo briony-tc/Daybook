@@ -7,15 +7,19 @@
   import { deskColour, paintDesk } from './lib/desk'
   import { drag, startDrag } from './lib/drag.svelte'
   import ClientPicker from './lib/ClientPicker.svelte'
+  import LookBack from './lib/LookBack.svelte'
   import Menu from './lib/Menu.svelte'
   import Search from './lib/Search.svelte'
   import Settings from './lib/Settings.svelte'
   import Tick from './lib/Tick.svelte'
+  import Tooltip from './lib/Tooltip.svelte'
 
   let view = $state<PageView | null>(null)
   let error = $state('')
   let notice = $state('')
   let searching = $state(false)
+  /** The month (yyyy-mm) being looked back on, if any. */
+  let lookBack = $state('')
   let settings = $state<{ x: number; y: number } | null>(null)
   let picker = $state<{ x: number; y: number } | null>(null)
   let found = $state('')
@@ -43,6 +47,7 @@
       const next = await call<PageView>('open', { date })
       undo = menu = null
       searching = false
+      lookBack = ''
       found = ''
       view = next
       scrollTo(0, 0)
@@ -107,6 +112,7 @@
         e.preventDefault()
         if (clientView) return
         menu = null
+        lookBack = ''
         searching = true
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'c') {
         e.preventDefault()
@@ -273,6 +279,7 @@
     }
     if (locked) await open()
     searching = false
+    lookBack = ''
     menu = settings = null
     await tick()
     const r = document.querySelector('.eye')?.getBoundingClientRect()
@@ -284,6 +291,20 @@
     notice = found = ''
     for (const cat of page.categories) cat.inClientView = ids.includes(cat.id)
     await change('setClientView', { on: true, page: $state.snapshot(page) })
+    scrollTo(0, 0)
+  }
+
+  // ---- Looking back ----
+
+  /** Tabs show today and the week before it; older pages are under Earlier. */
+  const weekAgo = $derived(view ? addDays(view.today, -7) : '')
+  const recentDays = $derived(view?.days.filter((d) => d >= weekAgo) ?? [])
+  const lastOlderDay = $derived(view?.days.find((d) => d < weekAgo))
+  const onOlderPage = $derived(!!view && view.page.date < weekAgo)
+
+  function openLookBack() {
+    searching = false
+    lookBack = (onOlderPage ? page.date : lastOlderDay!).slice(0, 7)
     scrollTo(0, 0)
   }
 
@@ -466,20 +487,22 @@
 
       {#if searching}
         <Search today={view.today} onpick={showHit} onclose={() => (searching = false)} onerror={(m) => (error = m)} />
+      {:else if lookBack}
+        <LookBack days={view.days} bind:month={lookBack} onopen={open} onclose={() => (lookBack = '')} onerror={(m) => (error = m)} />
       {:else}
         <div class="toolbar">
           {#if !clientView}
-            <button class="eye" aria-label="Client view" title="Client view (Ctrl+Shift+C)" aria-haspopup="dialog" disabled={locked} onclick={toggleClientView}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12 C6 6 18 6 21.5 12 C18 18 6 18 2.5 12 Z" /><circle cx="12" cy="12" r="3" /></svg>
+            <button class="eye" aria-label="Client view" data-tip="Client view (Ctrl+Shift+C)" aria-haspopup="dialog" disabled={locked} onclick={toggleClientView}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.8 12 C5.5 3 18.5 3 22.2 12 C18.5 21 5.5 21 1.8 12 Z" /><circle cx="12" cy="12" r="3.4" /></svg>
             </button>
-            <button aria-label="Search" title="Search (Ctrl+F)" onclick={() => (searching = true)}>
+            <button aria-label="Search" data-tip="Search (Ctrl+F)" onclick={() => (searching = true)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.4 15.4 L20.5 20.5" /></svg>
             </button>
-            <button aria-label="Copy for stand-up" title="Copy for stand-up" onclick={copyStandup}>
+            <button aria-label="Copy for stand-up" data-tip="Copy for stand-up" onclick={copyStandup}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8.5 H18.5 Q20 8.5 20 10 V19 Q20 20.5 18.5 20.5 H10 Q8.5 20.5 8.5 19 V8.5 Z" /><path d="M5.5 15.5 Q4 15.5 4 14 V5 Q4 3.5 5.5 3.5 H14 Q15.5 3.5 15.5 5" /></svg>
             </button>
           {/if}
-          <button class="cog" aria-label="Settings" title="Settings" aria-haspopup="dialog" onclick={(e) => {
+          <button class="cog" aria-label="Settings" data-tip="Settings" aria-haspopup="dialog" onclick={(e) => {
             const r = e.currentTarget.getBoundingClientRect()
             settings = { x: document.documentElement.clientWidth - r.right, y: r.bottom }
           }}>
@@ -514,7 +537,7 @@
           <section data-cat={cat.id} class:lifted={drag.id === cat.id} style="--marker: var(--{cat.colour})">
             <div class="row cat">
               <button class="fold" class:collapsed={cat.collapsed} aria-expanded={!cat.collapsed}
-                aria-label="Show to-dos in {cat.name || 'category'}" title={cat.collapsed ? 'Expand' : 'Collapse'} onclick={() => toggleCollapsed(cat)}>
+                aria-label="Show to-dos in {cat.name || 'category'}" data-tip={cat.collapsed ? 'Expand' : 'Collapse'} onclick={() => toggleCollapsed(cat)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 9 C8 11.2 10 13.4 12.1 15.6 C14 13.2 16.2 11 18.6 8.8" /></svg>
               </button>
               <Tick big done={outline.isComplete(cat)} disabled={locked} seed={cat.id}
@@ -527,9 +550,9 @@
               {/if}
               {#if !locked}
                 <span class="tools">
-                  <button class="grip" tabindex="-1" aria-hidden="true" title="Drag to move (or Alt + arrows)" onpointerdown={(e) => startDrag(e, 'category', cat.id, page.categories, save)}></button>
-                  <button class="swatch" aria-label="Change highlighter colour" title="Change colour" onclick={() => cycleColour(cat)}></button>
-                  <button class="x" aria-label="Delete category {cat.name}" title="Delete category" onclick={() => removeCategory(cat)}>×</button>
+                  <button class="grip" tabindex="-1" aria-hidden="true" data-tip="Drag to move (or Alt + arrows)" onpointerdown={(e) => startDrag(e, 'category', cat.id, page.categories, save)}></button>
+                  <button class="swatch" aria-label="Change highlighter colour" data-tip="Change colour" onclick={() => cycleColour(cat)}></button>
+                  <button class="x" aria-label="Delete category {cat.name}" data-tip="Delete category" onclick={() => removeCategory(cat)}>×</button>
                 </span>
               {/if}
             </div>
@@ -539,7 +562,7 @@
                 {#each cat.items as item (item.id)}
                   <li id="row-{item.id}" class="row" class:done={item.done} class:found={found === item.id} class:lifted={drag.id === item.id} style="--depth: {item.depth}">
                     {#if !locked && item.text}
-                      <button class="grip" tabindex="-1" aria-hidden="true" title="Drag to move (or Alt + arrows)" onpointerdown={(e) => startDrag(e, 'item', item.id, page.categories, save)}></button>
+                      <button class="grip" tabindex="-1" aria-hidden="true" data-tip="Drag to move (or Alt + arrows)" onpointerdown={(e) => startDrag(e, 'item', item.id, page.categories, save)}></button>
                     {/if}
                     <Tick done={item.done} waiting={item.waiting && !clientView} disabled={locked} seed={item.id} label={item.text || 'New to-do'} onclick={() => toggle(cat, item)} />
                     <textarea id={item.id} data-field rows="1" bind:value={item.text} readonly={locked}
@@ -549,8 +572,8 @@
                     {#if details(item)}<span class="since">{details(item)}</span>{/if}
                     {#if !locked && item.text}
                       <span class="tools">
-                        {#if !clientView}<button class="x more" aria-label="Options for {item.text}" aria-haspopup="dialog" title="Waiting, not today, repeat" onclick={(e) => openMenu(e.currentTarget, cat, item)}>⋯</button>{/if}
-                        <button class="x" aria-label="Delete {item.text}" title="Delete" onclick={() => removeItem(cat, item)}>×</button>
+                        {#if !clientView}<button class="x more" aria-label="Options for {item.text}" aria-haspopup="dialog" data-tip="Waiting, not today, repeat" onclick={(e) => openMenu(e.currentTarget, cat, item)}>⋯</button>{/if}
+                        <button class="x" aria-label="Delete {item.text}" data-tip="Delete" onclick={() => removeItem(cat, item)}>×</button>
                       </span>
                     {/if}
                   </li>
@@ -569,7 +592,7 @@
           <div class="newcat">
             <button class="addcat" onclick={() => addCategory()}>+ New category</button>
             {#each clientView ? [] : view.recentCategories as r (r.name)}
-              <button class="recent" style="--marker: var(--{r.colour})" title="Use {r.name} again"
+              <button class="recent" style="--marker: var(--{r.colour})" data-tip="Use {r.name} again"
                 onclick={() => addCategory(r.name, r.colour)}>{r.name}</button>
             {/each}
           </div>
@@ -615,12 +638,17 @@
 
     {#if !clientView}
       <nav class="tabs" aria-label="Pages">
-        {#each view.days as day (day)}
-          <button class:current={day === page.date} aria-current={day === page.date ? 'page' : undefined} onclick={() => open(day)}>
+        {#each recentDays as day (day)}
+          <button class:current={day === page.date && !lookBack} aria-current={day === page.date && !lookBack ? 'page' : undefined} onclick={() => open(day)}>
             <span class="wd">{day === view.today ? 'Today' : weekday(day, 'short')}</span>
             <span>{short(day)}</span>
           </button>
         {/each}
+        {#if lastOlderDay}
+          <button class="earlier" class:current={onOlderPage || !!lookBack} aria-label="Earlier pages" data-tip="Pages from more than a week ago" onclick={openLookBack}>
+            <span class="wd">Earlier</span>
+          </button>
+        {/if}
       </nav>
     {/if}
   </div>
@@ -644,6 +672,8 @@
     onwaiting={() => { toggleWaiting(m.item); closeMenu() }}
     onpostpone={(date) => postpone(m.item, date)} onrepeat={(repeat) => setRepeat(m.item, repeat)} />
 {/if}
+
+<Tooltip />
 
 <div class="toasts" aria-live="polite">
   {#if error}<div class="toast bad">{error}</div>{/if}

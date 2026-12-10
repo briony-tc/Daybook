@@ -206,6 +206,18 @@ public sealed class PageStoreTests : IDisposable
     }
 
     [Fact]
+    public void History_lists_what_was_finished_each_day_of_one_month()
+    {
+        SaveMonday(new Category { Name = "Website", Items = [Todo("report"), Todo("draft", true, 1), Todo("export", true)] });
+        Next(1);
+        Next(30); // January
+        var days = Store.History(new DateOnly(2026, 12, 1));
+        Assert.Equal([Mon.AddDays(1), Mon], days.Select(d => d.Date));
+        Assert.Empty(days[0].Done);
+        Assert.Equal([new("Website", "report - draft"), new("Website", "export")], days[1].Done);
+    }
+
+    [Fact]
     public void Standup_covers_done_today_and_waiting()
     {
         var waiting = Todo("sign off");

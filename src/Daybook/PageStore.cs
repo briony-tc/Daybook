@@ -266,6 +266,15 @@ public sealed class PageStore(string folder, Func<DateOnly> today)
         Write(page);
     }
 
+    // ---- Looking back ----
+
+    /// <summary>What got finished on each day of a month, newest first.</summary>
+    public IReadOnlyList<HistoryDay> History(DateOnly month) =>
+        Days().Where(d => (d.Year, d.Month) == (month.Year, month.Month))
+            .Select(Load).OfType<DayPage>()
+            .Select(p => new HistoryDay(p.Date, Finished(p).Select(x => new FinishedItem(x.Category, x.Path)).ToList()))
+            .ToList();
+
     // ---- Search and stand-up ----
 
     /// <summary>Finds to-dos on every page, newest first. One carried over several days is listed once, at its last day.</summary>
@@ -296,18 +305,23 @@ public sealed class PageStore(string folder, Func<DateOnly> today)
         }
 
         if (previous is not null)
-            Section($"Done {previous.Date.ToString("dddd d/M", CultureInfo.InvariantCulture)}", Finished(previous));
+            Section($"Done {previous.Date.ToString("dddd d/M", CultureInfo.InvariantCulture)}", Finished(previous).Select(x => x.Label));
         Section("Today", Outline(current).Where(x => x.Parent is null && !x.Item.Done && !x.Item.Waiting).Select(x => x.Label)
-            .Concat(Finished(current).Select(l => $"{l} (done)")));
+            .Concat(Finished(current).Select(x => $"{x.Label} (done)")));
         Section("Waiting on", Outline(current).Where(x => x.Item.Waiting && !x.Item.Done).Select(x => x.Label));
         return string.Join("\n\n", sections);
     }
 
     // A finished to-do speaks for its sub-tasks.
-    private static IEnumerable<string> Finished(DayPage page) =>
-        Outline(page).Where(x => x.Item.Done && x.Parent is not { Done: true }).Select(x => x.Label);
+    private static IEnumerable<OutlineItem> Finished(DayPage page) =>
+        Outline(page).Where(x => x.Item.Done && x.Parent is not { Done: true });
 
-    private static IEnumerable<(TodoItem Item, TodoItem? Parent, string Label)> Outline(DayPage page)
+    private sealed record OutlineItem(TodoItem Item, TodoItem? Parent, string Category, string Path)
+    {
+        public string Label => Category.Length == 0 ? Path : $"{Category}: {Path}";
+    }
+
+    private static IEnumerable<OutlineItem> Outline(DayPage page)
     {
         foreach (var category in page.Categories)
         {
@@ -316,8 +330,7 @@ public sealed class PageStore(string folder, Func<DateOnly> today)
             {
                 above.RemoveAll(a => a.Depth >= item.Depth);
                 var path = string.Join(" - ", above.Append(item).Select(a => a.Text.Trim()));
-                var label = string.IsNullOrWhiteSpace(category.Name) ? path : $"{category.Name.Trim()}: {path}";
-                yield return (item, above.LastOrDefault(), label);
+                yield return new OutlineItem(item, above.LastOrDefault(), category.Name.Trim(), path);
                 above.Add(item);
             }
         }

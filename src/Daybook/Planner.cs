@@ -45,4 +45,8 @@ public sealed class RepeatRule
     }
 }
 
+public sealed record FinishedItem(string Category, string Text);
+
+public sealed record HistoryDay(DateOnly Date, IReadOnlyList<FinishedItem> Done);
+
 public sealed record SearchHit(DateOnly Date, string ItemId, string Category, string Text, bool Done, bool Waiting);

@@ -11,12 +11,39 @@ A daily to-do notebook for Windows. Each day starts on a fresh page, with anythi
 - **Waiting on:** mark to-dos that are with someone else.
 - **Not today:** send a to-do to a later date.
 - **Repeats:** every day, weekdays, or a day of the week.
-- **Past pages:** kept as a read-only record you can search.
+- **Past pages:** kept as a read-only record. Tabs show the last week; **Earlier** shows what you finished, month by month. Search covers every page.
 - **Copy for stand-up:** what got done, what's on today and what's waiting.
-- **Client view:** show a client only the categories you pick (Ctrl+Shift+C). The desk takes on those categories' colours while it's on.
+- **[Client view](#client-view):** show a client your list without showing them anyone else's work.
 - **Quick add:** Ctrl+Alt+T from any app.
 
 Closing the window leaves Daybook by the clock so quick add keeps working. To quit, right-click its icon there.
+
+## Client view
+
+Shows only the categories you choose, so you can share your list without a client seeing other clients' work.
+
+![Client view, with the background blending the colours of the chosen categories](docs/client-view.png)
+
+1. **Before you share your screen**, click the eye icon or press **Ctrl+Shift+C**. The list that opens shows all your category names.
+2. Tick the categories the client can see, then click **Start client view**.
+3. When you're done, click **Turn off** at the top right or press **Ctrl+Shift+C** again. Your full list comes straight back.
+
+**How to tell it's on:** there's a dark bar across the top, the background takes the colours of the chosen categories, and the day tabs disappear. Nothing on the page mentions client view, so the client won't know.
+
+**What's hidden:**
+
+- every other category, including in quick add
+- past pages, search, Coming up and copy for stand-up
+- your own notes, such as "waiting since 8/12", and the ⋯ menu
+
+You can still tick things off and add to-dos. Categories you add while it's on are visible to the client.
+
+**Good to know:**
+
+- It stays on if you close Daybook or a new day starts, until you turn it off.
+- It can't spot another client's name typed inside a to-do you're showing.
+- Moving a to-do into a visible category makes it visible.
+- It isn't a password lock. Use it for sharing your screen, not for handing over your laptop.
 
 ## Install
 

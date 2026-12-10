@@ -112,6 +112,8 @@ public partial class MainWindow : Window
                 return _store.SetClientView(c.On, c.Page);
             case "search":
                 return _store.Search(Args<SearchArgs>(request).Query);
+            case "history":
+                return _store.History(Args<HistoryArgs>(request).Month);
             case "standup":
                 var text = _store.Standup();
                 if (text.Length > 0) Clipboard.SetDataObject(text.Replace("\n", Environment.NewLine), copy: true);
@@ -135,6 +137,7 @@ public partial class MainWindow : Window
 
     private sealed record OnArgs(bool On);
     private sealed record ClientViewArgs(bool On, DayPage? Page);
+    private sealed record HistoryArgs(DateOnly Month);
     private sealed record IdArgs(string Id);
     private sealed record SearchArgs(string Query);
     private sealed record PostponeArgs(DayPage Page, string ItemId, DateOnly Date, string EntryId);

@@ -8,6 +8,7 @@ export interface Item {
 export interface Repeat { kind: 'daily' | 'weekdays' | 'weekly'; day: string }
 export interface RepeatRule extends Repeat { id: string; text: string; category: string; colour: string }
 export interface LaterEntry { id: string; date: string; category: string; colour: string; items: Item[] }
+export interface HistoryDay { date: string; done: { category: string; text: string }[] }
 export interface SearchHit { date: string; itemId: string; category: string; text: string; done: boolean; waiting: boolean }
 export interface Category { id: string; name: string; colour: string; done: boolean; collapsed: boolean; inClientView: boolean; items: Item[] }
 export interface Page { date: string; carriedFrom: string | null; carriedCount: number; categories: Category[] }
