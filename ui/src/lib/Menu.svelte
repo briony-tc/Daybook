@@ -1,6 +1,7 @@
 <script lang="ts">
   // The ⋯ menu on a to-do.
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
+  import Calendar from './Calendar.svelte'
   import { closeOnLeave } from './popover'
   import { addDays, nextMonday, short } from './dates'
   import { DAYS, type Item, type Repeat, type RepeatRule } from './types'
@@ -21,18 +22,31 @@
   let el: HTMLDivElement
   let left = $state(0)
   let top = $state(0)
-  let date = $state('')
+  let calendar = $state<Calendar>()
+  let picking = $state(false)
 
   const tomorrow = $derived(addDays(today, 1))
   const monday = $derived(nextMonday(today))
   const current = $derived(!rule ? '' : rule.kind === 'weekly' ? rule.day : rule.kind)
 
   onMount(() => {
-    left = Math.max(8, Math.min(x - el.offsetWidth, document.documentElement.clientWidth - el.offsetWidth - 8))
-    top = Math.max(8, Math.min(y, innerHeight - el.offsetHeight - 8))
+    place()
     el.querySelector<HTMLElement>('button, select')?.focus({ preventScroll: true })
     return closeOnLeave(el, () => onclose())
   })
+
+  /** Keeps the whole menu inside the window. */
+  function place() {
+    left = Math.max(8, Math.min(x - el.offsetWidth, document.documentElement.clientWidth - el.offsetWidth - 8))
+    top = Math.max(8, Math.min(y, innerHeight - el.offsetHeight - 8))
+  }
+
+  async function togglePicking() {
+    picking = !picking
+    await tick()
+    place()
+    calendar?.focus()
+  }
 
   function chooseRepeat(value: string) {
     if (!value) onrepeat(null)
@@ -51,11 +65,9 @@
     <div class="chips">
       <button class="chip" onclick={() => onpostpone(tomorrow)}>Tomorrow</button>
       {#if monday !== tomorrow}<button class="chip" onclick={() => onpostpone(monday)}>Mon {short(monday)}</button>{/if}
+      <button class="chip" class:on={picking} aria-expanded={picking} onclick={togglePicking}>Pick…</button>
     </div>
-    <div class="chips">
-      <input type="date" aria-label="Choose a date" bind:value={date} min={tomorrow} />
-      <button class="chip" disabled={!(date > today)} onclick={() => onpostpone(date)}>Move</button>
-    </div>
+    {#if picking}<Calendar bind:this={calendar} min={tomorrow} onpick={onpostpone} />{/if}
   {/if}
   <label>
     <span>Repeat</span>

@@ -54,8 +54,7 @@ h1, p, ul { margin: 0; padding: 0; }
 li { list-style: none; }
 
 /* ---- The notebook ---- */
-.book { display: flex; align-items: flex-start; max-width: 900px; margin: 0 auto; padding: 24px 12px 40px 36px; }
-.task-book { max-width: 1180px; }
+.book { display: flex; align-items: flex-start; padding: 24px 12px 40px 36px; }
 .task-book .paper { background: var(--paper); padding-bottom: 24px; }
 @media (max-width: 620px) {
   .task-book .paper { padding-left: 35px; padding-right: 12px; }
@@ -197,7 +196,7 @@ kbd { font: 500 12px/1 'Segoe UI', sans-serif; padding: 2px 5px; border-radius: 
 .dropline { position: fixed; height: 3px; margin-top: -2px; border-radius: 2px; background: var(--accent); pointer-events: none; z-index: 4; }
 
 /* ---- To-do menu ---- */
-.menu { position: fixed; z-index: 6; width: 276px; padding: 10px 14px 12px; border-radius: 12px; background: var(--paper); border: 1px solid var(--rule); box-shadow: var(--shadow); font-size: 16px; line-height: 32px; outline: 0; }
+.menu { position: fixed; z-index: 6; width: 300px; padding: 10px 14px 12px; border-radius: 12px; background: var(--paper); border: 1px solid var(--rule); box-shadow: var(--shadow); font-size: 16px; line-height: 32px; outline: 0; max-height: calc(100vh - 16px); overflow-y: auto; scrollbar-width: thin; }
 .menu .wide { display: flex; justify-content: space-between; align-items: center; width: calc(100% + 16px); margin: 0 -8px; padding: 2px 8px; border-radius: 8px; text-align: left; }
 .menu .wide:hover { background: var(--rule); }
 .menu.settings { width: auto; max-width: calc(100vw - 32px); }
@@ -205,10 +204,17 @@ kbd { font: 500 12px/1 'Segoe UI', sans-serif; padding: 2px 5px; border-radius: 
 .menu.settings input { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
 .menu h2, .menu label span { font-size: 14px; font-weight: 400; color: var(--pencil); margin: 0; }
 .chips { display: flex; gap: 8px; margin-bottom: 8px; }
-.chip { padding: 0 12px; border-radius: 8px; background: var(--tab); color: var(--tab-ink); font-size: 15px; }
+.chip { padding: 0 12px; white-space: nowrap; border-radius: 8px; background: var(--tab); color: var(--tab-ink); font-size: 15px; }
+.chip.on { background: var(--accent); color: var(--paper); }
 .chip:disabled { opacity: 0.45; }
 .menu input, .menu select { flex: 1; min-width: 0; height: 32px; padding: 0 8px; border: 1px solid var(--pencil); border-radius: 8px; font-size: 15px; background: var(--paper); }
 .menu input:focus-visible, .menu select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Draw drop-downs in the page. Windows' own pop-ups can open in the wrong place. */
+select, ::picker(select) { appearance: base-select; }
+::picker(select) { margin: 4px 0; padding: 4px; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow); scrollbar-width: thin; }
+select option { padding: 0 10px; border-radius: 6px; font-size: 15px; line-height: 28px; }
+select option:hover, select option:focus-visible { background: var(--rule); outline: 0; }
+.menu select { align-items: center; line-height: 30px; }
 .menu label { display: flex; align-items: center; gap: 12px; padding-top: 4px; }
 
 /* ---- Coming up ---- */

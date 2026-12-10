@@ -9,6 +9,16 @@ export const addDays = (iso: string, days: number) => {
   d.setDate(d.getDate() + days)
   return localIso(d)
 }
+/** The same day of another month, or that month's last day if it's too short. */
+export const addMonths = (iso: string, months: number) => {
+  const d = parse(iso)
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + months + 1, 0).getDate()
+  return localIso(new Date(d.getFullYear(), d.getMonth() + months, Math.min(d.getDate(), lastDay)))
+}
+/** The Monday on or before a date. */
+export const mondayOf = (iso: string) => addDays(iso, -((parse(iso).getDay() + 6) % 7))
+export const longDate = (iso: string) =>
+  parse(iso).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 export const nextMonday = (iso: string) => addDays(iso, ((8 - parse(iso).getDay()) % 7) || 7)
 /** 17/11, the way it's written in the notebook. */
 export const short = (iso: string) => `${parse(iso).getDate()}/${parse(iso).getMonth() + 1}`
