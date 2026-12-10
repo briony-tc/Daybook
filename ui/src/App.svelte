@@ -1,0 +1,586 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte'
+  import { call, onChanged } from './lib/bridge'
+  import { addDays, localIso, short, weekday } from './lib/dates'
+  import * as outline from './lib/outline'
+  import { COLOURS, type Category, type Item, type Page, type PageView, type Repeat, type RepeatRule, type SearchHit } from './lib/types'
+  import { drag, startDrag } from './lib/drag.svelte'
+  import Menu from './lib/Menu.svelte'
+  import Search from './lib/Search.svelte'
+  import Settings from './lib/Settings.svelte'
+  import Tick from './lib/Tick.svelte'
+
+  let view = $state<PageView | null>(null)
+  let error = $state('')
+  let notice = $state('')
+  let searching = $state(false)
+  let settings = $state<{ x: number; y: number } | null>(null)
+  let found = $state('')
+  let hasQuickAddKey = $state(false)
+  let showShortcuts = $state(localStorage.getItem('showShortcuts') !== 'no')
+  $effect(() => localStorage.setItem('showShortcuts', showShortcuts ? 'yes' : 'no'))
+  let menu = $state<{ cat: Category; item: Item; x: number; y: number } | null>(null)
+  let undo = $state<{ label: string; restore: () => void } | null>(null)
+  let undoTimer: ReturnType<typeof setTimeout> | undefined
+
+  const page = $derived(view?.page as Page)
+  const locked = $derived(view?.readOnly ?? true)
+  const all = $derived(view ? view.page.categories.flatMap((c) => c.items) : [])
+  const doneCount = $derived(all.filter((i) => i.done).length)
+  const waitingCount = $derived(all.filter((i) => i.waiting && !i.done).length)
+  const finished = $derived(all.length > 0 && doneCount === all.length)
+
+  // ---- Opening and saving ----
+
+  async function open(date?: string) {
+    try {
+      const next = await call<PageView>('open', { date })
+      undo = menu = null
+      searching = false
+      found = ''
+      view = next
+      scrollTo(0, 0)
+    } catch (e) {
+      error = `Couldn't open that page. ${(e as Error).message}`
+    }
+  }
+
+  async function save() {
+    if (!view || locked) return
+    try {
+      await call('save', $state.snapshot(view.page))
+      error = ''
+    } catch (e) {
+      error = `Your last change wasn't saved. ${(e as Error).message}`
+    }
+  }
+
+  /** Asks for a change that C# makes, such as moving a to-do to another day. */
+  async function change(method: string, args: object): Promise<boolean> {
+    try {
+      undo = null
+      view = await call<PageView>(method, args)
+      error = ''
+      return true
+    } catch (e) {
+      error = `That didn't work. ${(e as Error).message}`
+      return false
+    }
+  }
+
+  /** If the app has been left open overnight, turn to the new day's page. */
+  function turnPage() {
+    if (view && view.today !== localIso()) open()
+  }
+
+  function syncTheme() {
+    const background = getComputedStyle(document.documentElement).getPropertyValue('--desk').trim()
+    call('theme', { background, dark: matchMedia('(prefers-color-scheme: dark)').matches }).catch(() => {})
+  }
+
+  onMount(() => {
+    open()
+    syncTheme()
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncTheme)
+    addEventListener('focus', turnPage)
+    onChanged(() => {
+      if (view?.page.date === localIso()) change('open', {})
+    })
+    call<boolean>('hasQuickAddKey').then((has) => (hasQuickAddKey = has))
+    addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        menu = null
+        searching = true
+      }
+    })
+    // Never mid-sentence: only while nothing is being typed.
+    setInterval(() => {
+      const typing = document.hasFocus() && document.activeElement?.matches('input, textarea')
+      if (!typing) turnPage()
+    }, 20_000)
+  })
+
+  // ---- Editing ----
+
+  const newId = () => crypto.randomUUID().replaceAll('-', '')
+  const newItem = (text = '', depth = 0): Item => ({ id: newId(), text, done: false, waiting: false, depth, addedOn: view!.today, repeatId: null })
+  const at = (cat: Category, item: Item) => cat.items.findIndex((i) => i.id === item.id)
+
+  async function focus(id: string, caret: 'start' | 'end' = 'end') {
+    await tick()
+    const el = document.getElementById(id) as HTMLTextAreaElement | null
+    el?.focus()
+    const pos = caret === 'start' ? 0 : (el?.value.length ?? 0)
+    el?.setSelectionRange(pos, pos)
+    el?.scrollIntoView({ block: 'nearest' })
+  }
+
+  function toggle(cat: Category, item: Item) {
+    outline.setDone(cat.items, at(cat, item), !item.done)
+    save()
+  }
+
+  function toggleCategory(cat: Category) {
+    const done = !outline.isComplete(cat)
+    cat.done = done
+    for (const item of cat.items) {
+      item.done = done
+      if (done) item.waiting = false
+    }
+    save()
+  }
+
+  function addItem(cat: Category) {
+    const item = newItem()
+    cat.items.push(item)
+    focus(item.id)
+  }
+
+  function addCategory(name = '', colour?: string) {
+    const unused = COLOURS.find((c) => !page.categories.some((x) => x.colour === c))
+    const cat: Category = {
+      id: newId(), name, done: false, collapsed: false, items: [],
+      colour: colour ?? unused ?? COLOURS[page.categories.length % COLOURS.length],
+    }
+    page.categories.push(cat)
+    view!.recentCategories = view!.recentCategories.filter((r) => r.name !== name)
+    save()
+    if (name) addItem(page.categories.at(-1)!)
+    else focus(cat.id)
+  }
+
+  /** On past pages this only changes what you see; save() leaves them alone. */
+  function toggleCollapsed(cat: Category) {
+    cat.collapsed = !cat.collapsed
+    save()
+  }
+
+  function cycleColour(cat: Category) {
+    cat.colour = COLOURS[(COLOURS.indexOf(cat.colour as any) + 1) % COLOURS.length]
+    save()
+  }
+
+  function offerUndo(label: string, restore: () => void) {
+    clearTimeout(undoTimer)
+    undo = { label, restore }
+    undoTimer = setTimeout(() => (undo = null), 8000)
+  }
+
+  function removeItem(cat: Category, item: Item) {
+    const i = at(cat, item)
+    const removed = cat.items.splice(i, outline.subtreeEnd(cat.items, i) - i)
+    save()
+    offerUndo(`Deleted “${item.text}”${ruleFor(item) ? ' for today' : ''}`, () => {
+      const target = page.categories.find((c) => c.id === cat.id)
+      if (!target) return
+      target.collapsed = false
+      target.items.splice(Math.min(i, target.items.length), 0, ...removed)
+      outline.tidyDepths(target.items)
+      outline.reopenAllParents(target.items)
+      save()
+    })
+  }
+
+  function removeCategory(cat: Category) {
+    const i = page.categories.findIndex((c) => c.id === cat.id)
+    const [removed] = page.categories.splice(i, 1)
+    save()
+    offerUndo(`Deleted “${cat.name || 'Untitled'}”`, () => {
+      page.categories.splice(i, 0, removed)
+      save()
+    })
+  }
+
+  // ---- Waiting, not today, repeats ----
+
+  function openMenu(anchor: Element, cat: Category, item: Item) {
+    const r = anchor.getBoundingClientRect()
+    menu = { cat, item, x: r.right, y: r.bottom }
+  }
+
+  function closeMenu() {
+    const id = menu?.item.id
+    menu = null
+    if (id) document.querySelector<HTMLElement>(`#row-${id} .more`)?.focus({ preventScroll: true })
+  }
+
+  function toggleWaiting(item: Item) {
+    if (item.done) return
+    item.waiting = !item.waiting
+    save()
+  }
+
+  async function postpone(item: Item, date: string) {
+    menu = null
+    const entryId = newId()
+    if (await change('postpone', { page: $state.snapshot(page), itemId: item.id, date, entryId })) {
+      const day = date === addDays(view!.today, 1) ? 'tomorrow' : `${weekday(date, 'short')} ${short(date)}`
+      offerUndo(`Moved to ${day}: “${item.text}”`, () => change('bringBack', { id: entryId }))
+    }
+  }
+
+  function setRepeat(item: Item, repeat: Repeat | null) {
+    menu = null
+    change('setRepeat', { page: $state.snapshot(page), itemId: item.id, kind: repeat?.kind ?? null, day: repeat?.day ?? 'sunday' })
+  }
+
+  const ruleFor = (item: Item) => (item.repeatId ? view?.repeats.find((r) => r.id === item.repeatId) : undefined)
+  const repeatLabel = (r: RepeatRule) =>
+    r.kind === 'daily' ? 'every day' : r.kind === 'weekdays' ? 'weekdays' : `${r.day[0].toUpperCase()}${r.day.slice(1)}s`
+
+  /** The small print after a to-do. */
+  function details(item: Item): string {
+    const rule = ruleFor(item)
+    const parts = []
+    if (rule) parts.push(`↻ ${repeatLabel(rule)}`)
+    if (!item.done) {
+      const since = item.addedOn < page.date ? `since ${short(item.addedOn)}` : ''
+      const text = [item.waiting ? 'waiting' : '', since].filter(Boolean).join(' ')
+      if (text) parts.push(text)
+    }
+    return parts.join(' · ')
+  }
+
+  // ---- Search and stand-up ----
+
+  async function showHit(hit: SearchHit) {
+    await open(hit.date)
+    const cat = view?.page.categories.find((c) => c.items.some((i) => i.id === hit.itemId))
+    if (cat) cat.collapsed = false
+    found = hit.itemId
+    await tick()
+    document.getElementById(`row-${hit.itemId}`)?.scrollIntoView({ block: 'center' })
+  }
+
+  async function copyStandup() {
+    try {
+      const text = await call<string>('standup')
+      notice = text ? 'Copied. Paste it into Teams or Slack.' : 'Nothing to copy yet.'
+      setTimeout(() => (notice = ''), 3500)
+    } catch (e) {
+      error = `Couldn't copy. ${(e as Error).message}`
+    }
+  }
+
+  function runUndo() {
+    const restore = undo?.restore
+    undo = null
+    restore?.()
+  }
+
+  /** Blank lines don't stay on the page. */
+  function dropIfBlank(cat: Category, item: Item) {
+    const i = at(cat, item)
+    if (i < 0 || item.text.trim()) return
+    cat.items.splice(i, 1)
+    outline.tidyDepths(cat.items)
+    outline.reopenAllParents(cat.items)
+    save()
+  }
+
+  function leaveCategory(cat: Category) {
+    if (cat.name.trim() || cat.items.length) return
+    const i = page.categories.findIndex((c) => c.id === cat.id)
+    if (i >= 0) page.categories.splice(i, 1)
+    save()
+  }
+
+  function focusNeighbour(el: HTMLElement, by: 1 | -1) {
+    const fields = [...document.querySelectorAll<HTMLElement>('[data-field]')]
+    const next = fields[fields.indexOf(el) + by]
+    if (next) focus(next.id)
+  }
+
+  const wraps = (el: HTMLElement) => el.clientHeight > 50
+
+  function itemKeys(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }, cat: Category, item: Item) {
+    if (locked || e.isComposing) return
+    const el = e.currentTarget
+    const c = page.categories.findIndex((x) => x.id === cat.id)
+    const i = at(cat, item)
+
+    if (e.key === 'Enter' && e.ctrlKey) {
+      e.preventDefault()
+      if (item.text.trim()) toggle(cat, item)
+    } else if (e.key === 'Enter' && e.altKey) {
+      e.preventDefault()
+      if (item.text.trim()) openMenu(el, cat, item)
+    } else if (e.altKey && e.key.toLowerCase() === 'w') {
+      e.preventDefault()
+      if (item.text.trim()) toggleWaiting(item)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      if (!item.text.trim()) {
+        if (!outline.indent(cat.items, i, -1)) el.blur()
+        return
+      }
+      const before = item.text.slice(0, el.selectionStart)
+      const after = item.text.slice(el.selectionEnd)
+      // At the very start, open a blank line above and leave this one be.
+      if (!before && after) {
+        const above = newItem('', item.depth)
+        cat.items.splice(i, 0, above)
+        outline.reopenParents(cat.items, i)
+        focus(above.id)
+        return
+      }
+      const hasChildren = outline.subtreeEnd(cat.items, i) > i + 1
+      const next = newItem(after.trimStart(), hasChildren ? item.depth + 1 : item.depth)
+      item.text = before
+      cat.items.splice(i + 1, 0, next)
+      outline.reopenParents(cat.items, i + 1)
+      save()
+      focus(next.id, 'start')
+    } else if (e.key === 'Tab') {
+      e.preventDefault()
+      if (outline.indent(cat.items, i, e.shiftKey ? -1 : 1)) save()
+    } else if (e.key === 'Backspace' && !item.text) {
+      e.preventDefault()
+      focusNeighbour(el, -1)
+    } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault()
+      if (outline.move(page.categories, c, i, e.key === 'ArrowUp' ? -1 : 1)) {
+        save()
+        focus(item.id)
+      }
+    } else if (e.key === 'ArrowUp' && (el.selectionEnd === 0 || !wraps(el))) {
+      e.preventDefault()
+      focusNeighbour(el, -1)
+    } else if (e.key === 'ArrowDown' && (el.selectionStart === el.value.length || !wraps(el))) {
+      e.preventDefault()
+      focusNeighbour(el, 1)
+    } else if (e.key === 'Escape') {
+      el.blur()
+    }
+  }
+
+  function nameKeys(e: KeyboardEvent & { currentTarget: HTMLInputElement }, cat: Category) {
+    if (locked || e.isComposing) return
+    const i = page.categories.findIndex((x) => x.id === cat.id)
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      if (!cat.name.trim()) return e.currentTarget.blur()
+      cat.collapsed = false
+      const first = newItem()
+      cat.items.unshift(first)
+      focus(first.id)
+    } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault()
+      const to = i + (e.key === 'ArrowUp' ? -1 : 1)
+      if (to < 0 || to >= page.categories.length) return
+      const [moved] = page.categories.splice(i, 1)
+      page.categories.splice(to, 0, moved)
+      save()
+      focus(cat.id)
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault()
+      focusNeighbour(e.currentTarget, e.key === 'ArrowUp' ? -1 : 1)
+    } else if (e.key === 'Escape') {
+      e.currentTarget.blur()
+    }
+  }
+
+  /** Pasting several lines makes several to-dos. */
+  function paste(e: ClipboardEvent & { currentTarget: HTMLTextAreaElement }, cat: Category, item: Item) {
+    const lines = (e.clipboardData?.getData('text/plain') ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    if (locked || lines.length < 2) return
+    e.preventDefault()
+    const el = e.currentTarget
+    const after = item.text.slice(el.selectionEnd)
+    item.text = item.text.slice(0, el.selectionStart) + lines[0]
+    const added = lines.slice(1).map((l) => newItem(l, item.depth))
+    added.at(-1)!.text += after
+    const i = at(cat, item)
+    cat.items.splice(i + 1, 0, ...added)
+    outline.tidyDepths(cat.items)
+    outline.reopenAllParents(cat.items)
+    save()
+    focus(added.at(-1)!.id)
+  }
+
+  function typed(item: Item) {
+    if (/[\r\n]/.test(item.text)) item.text = item.text.replace(/[\r\n]+/g, ' ')
+    save()
+  }
+</script>
+
+{#if view}
+  <div class="book">
+    <main class="paper" aria-label="{weekday(page.date)} {short(page.date)}">
+      <div class="rings" aria-hidden="true"></div>
+
+      {#if searching}
+        <Search today={view.today} onpick={showHit} onclose={() => (searching = false)} onerror={(m) => (error = m)} />
+      {:else}
+        <div class="toolbar">
+          <button aria-label="Search" title="Search (Ctrl+F)" onclick={() => (searching = true)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.4 15.4 L20.5 20.5" /></svg>
+          </button>
+          <button aria-label="Copy for stand-up" title="Copy for stand-up" onclick={copyStandup}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8.5 H18.5 Q20 8.5 20 10 V19 Q20 20.5 18.5 20.5 H10 Q8.5 20.5 8.5 19 V8.5 Z" /><path d="M5.5 15.5 Q4 15.5 4 14 V5 Q4 3.5 5.5 3.5 H14 Q15.5 3.5 15.5 5" /></svg>
+          </button>
+          <button class="cog" aria-label="Settings" title="Settings" aria-haspopup="dialog" onclick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            settings = { x: document.documentElement.clientWidth - r.right, y: r.bottom }
+          }}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.2 5.2 L10.5 2.5 L13.5 2.5 L13.8 5.2 L15.5 5.9 L17.6 4.2 L19.8 6.4 L18.1 8.5 L18.8 10.2 L21.5 10.5 L21.5 13.5 L18.8 13.8 L18.1 15.5 L19.8 17.6 L17.6 19.8 L15.5 18.1 L13.8 18.8 L13.5 21.5 L10.5 21.5 L10.2 18.8 L8.5 18.1 L6.4 19.8 L4.2 17.6 L5.9 15.5 L5.2 13.8 L2.5 13.5 L2.5 10.5 L5.2 10.2 L5.9 8.5 L4.2 6.4 L6.4 4.2 L8.5 5.9 Z" /><circle cx="12" cy="12" r="2.8" /></svg>
+          </button>
+        </div>
+
+        <header>
+          <h1>{short(page.date)} - To Do</h1>
+          <p>
+            {weekday(page.date)}{#if all.length}<span class="count">{doneCount} of {all.length} done{#if waitingCount}, {waitingCount} waiting{/if}</span>{/if}
+          </p>
+        </header>
+
+        <p class="note">
+          {#if locked}
+            A past page. Anything left open was carried forward.
+            <button class="link" onclick={() => open()}>Back to today</button>
+          {:else if page.carriedFrom && page.carriedCount}
+            {page.carriedCount} brought over from {weekday(page.carriedFrom)} {short(page.carriedFrom)}
+          {/if}
+        </p>
+
+        {#if !locked && !page.categories.length}
+          <div class="empty">
+            <p>A fresh page.</p>
+            <p>Start with a category, like a project, then list what needs doing.</p>
+          </div>
+        {/if}
+
+        {#each page.categories as cat (cat.id)}
+          <section data-cat={cat.id} class:lifted={drag.id === cat.id} style="--marker: var(--{cat.colour})">
+            <div class="row cat">
+              <button class="fold" class:collapsed={cat.collapsed} aria-expanded={!cat.collapsed}
+                aria-label="Show to-dos in {cat.name || 'category'}" title={cat.collapsed ? 'Expand' : 'Collapse'} onclick={() => toggleCollapsed(cat)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 9 C8 11.2 10 13.4 12.1 15.6 C14 13.2 16.2 11 18.6 8.8" /></svg>
+              </button>
+              <Tick big done={outline.isComplete(cat)} disabled={locked} seed={cat.id}
+                label="{cat.name || 'Category'}, all done" onclick={() => toggleCategory(cat)} />
+              <input id={cat.id} data-field class="name" bind:value={cat.name} readonly={locked} placeholder="Category name"
+                aria-label="Category name" spellcheck="false" oninput={save} onblur={() => !locked && leaveCategory(cat)}
+                onkeydown={(e) => nameKeys(e, cat)} />
+              {#if cat.collapsed && cat.items.length}
+                <button class="tally" tabindex="-1" onclick={() => toggleCollapsed(cat)}>{cat.items.filter((i) => i.done).length} of {cat.items.length} done</button>
+              {/if}
+              {#if !locked}
+                <span class="tools">
+                  <button class="grip" tabindex="-1" aria-hidden="true" title="Drag to move (or Alt + arrows)" onpointerdown={(e) => startDrag(e, 'category', cat.id, page.categories, save)}></button>
+                  <button class="swatch" aria-label="Change highlighter colour" title="Change colour" onclick={() => cycleColour(cat)}></button>
+                  <button class="x" aria-label="Delete category {cat.name}" title="Delete category" onclick={() => removeCategory(cat)}>×</button>
+                </span>
+              {/if}
+            </div>
+
+            {#if !cat.collapsed}
+              <ul>
+                {#each cat.items as item (item.id)}
+                  <li id="row-{item.id}" class="row" class:done={item.done} class:found={found === item.id} class:lifted={drag.id === item.id} style="--depth: {item.depth}">
+                    {#if !locked && item.text}
+                      <button class="grip" tabindex="-1" aria-hidden="true" title="Drag to move (or Alt + arrows)" onpointerdown={(e) => startDrag(e, 'item', item.id, page.categories, save)}></button>
+                    {/if}
+                    <Tick done={item.done} waiting={item.waiting} disabled={locked} seed={item.id} label={item.text || 'New to-do'} onclick={() => toggle(cat, item)} />
+                    <textarea id={item.id} data-field rows="1" bind:value={item.text} readonly={locked}
+                      placeholder="What needs doing?" aria-label="To-do" oninput={() => typed(item)}
+                      onblur={() => !locked && dropIfBlank(cat, item)} onkeydown={(e) => itemKeys(e, cat, item)}
+                      onpaste={(e) => paste(e, cat, item)}></textarea>
+                    {#if details(item)}<span class="since">{details(item)}</span>{/if}
+                    {#if !locked && item.text}
+                      <span class="tools">
+                        <button class="x more" aria-label="Options for {item.text}" aria-haspopup="dialog" title="Waiting, not today, repeat" onclick={(e) => openMenu(e.currentTarget, cat, item)}>⋯</button>
+                        <button class="x" aria-label="Delete {item.text}" title="Delete" onclick={() => removeItem(cat, item)}>×</button>
+                      </span>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+
+              {#if !locked}
+                <button class="add" onclick={() => addItem(cat)}><span aria-hidden="true">+</span> Add a to-do</button>
+              {/if}
+            {/if}
+          </section>
+        {/each}
+
+        {#if !locked}
+          {#if finished}<p class="alldone">All done. See you on the next page.</p>{/if}
+          <div class="newcat">
+            <button class="addcat" onclick={() => addCategory()}>+ New category</button>
+            {#each view.recentCategories as r (r.name)}
+              <button class="recent" style="--marker: var(--{r.colour})" title="Use {r.name} again"
+                onclick={() => addCategory(r.name, r.colour)}>{r.name}</button>
+            {/each}
+          </div>
+          {#if view.later.length || view.repeats.length}
+            <div class="later">
+              <h2>Coming up</h2>
+              <ul>
+                {#each view.later as entry (entry.id)}
+                  <li>
+                    <span class="when">{weekday(entry.date, 'short')} {short(entry.date)}</span>
+                    <span class="what">{entry.category}: {entry.items[0]?.text}</span>
+                    <button class="link" onclick={() => change('bringBack', { id: entry.id })}>Do today</button>
+                  </li>
+                {/each}
+                {#each view.repeats as rule (rule.id)}
+                  <li>
+                    <span class="when">↻ {repeatLabel(rule)}</span>
+                    <span class="what">{rule.category}: {rule.text}</span>
+                    <button class="link" onclick={() => change('stopRepeat', { id: rule.id })}>Stop</button>
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+          {#if showShortcuts}
+            <p class="hint">
+              <span><kbd>Enter</kbd> next to-do</span>
+              <span><kbd>Tab</kbd> make it a sub-task</span>
+              <span><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> move</span>
+              <span><kbd>Ctrl</kbd> <kbd>Enter</kbd> tick off</span>
+              <span><kbd>Alt</kbd> <kbd>W</kbd> waiting</span>
+              <span><kbd>Alt</kbd> <kbd>Enter</kbd> more options</span>
+              <span><kbd>Ctrl</kbd> <kbd>F</kbd> search</span>
+              {#if hasQuickAddKey}<span><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> quick add from any app</span>{/if}
+            </p>
+          {/if}
+        {/if}
+      {/if}
+    </main>
+
+    <nav class="tabs" aria-label="Pages">
+      {#each view.days as day (day)}
+        <button class:current={day === page.date} aria-current={day === page.date ? 'page' : undefined} onclick={() => open(day)}>
+          <span class="wd">{day === view.today ? 'Today' : weekday(day, 'short')}</span>
+          <span>{short(day)}</span>
+        </button>
+      {/each}
+    </nav>
+  </div>
+{/if}
+
+{#if drag.slot}
+  <div class="dropline" style="left: {drag.slot.left}px; top: {drag.slot.y}px; width: {drag.slot.width}px"></div>
+{/if}
+
+{#if settings}
+  <Settings {...settings} bind:showShortcuts onclose={() => (settings = null)} onerror={(m) => (error = m)} />
+{/if}
+
+{#if menu && view}
+  {@const m = menu}
+  <Menu item={m.item} today={view.today} rule={ruleFor(m.item)} x={m.x} y={m.y} onclose={closeMenu}
+    onwaiting={() => { toggleWaiting(m.item); closeMenu() }}
+    onpostpone={(date) => postpone(m.item, date)} onrepeat={(repeat) => setRepeat(m.item, repeat)} />
+{/if}
+
+<div class="toasts" aria-live="polite">
+  {#if error}<div class="toast bad">{error}</div>{/if}
+  {#if notice}<div class="toast">{notice}</div>{/if}
+  {#if undo}
+    <div class="toast"><span>{undo.label}</span><button onclick={runUndo}>Undo</button></div>
+  {/if}
+</div>

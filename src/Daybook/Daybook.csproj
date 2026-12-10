@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms> <!-- just for the tray icon -->
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>daybook.ico</ApplicationIcon>
+    <UiDir>$(MSBuildThisFileDirectory)..\..\ui\</UiDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="daybook.ico" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <!-- Build the Svelte UI first, so a plain `dotnet run` is all you need. -->
+  <ItemGroup>
+    <UiSource Include="$(UiDir)src\**;$(UiDir)index.html;$(UiDir)vite.config.ts;$(UiDir)package-lock.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <Target Name="InstallUi" Inputs="$(UiDir)package-lock.json" Outputs="$(UiDir)node_modules\.package-lock.json">
+    <Exec Command="npm ci" WorkingDirectory="$(UiDir)" />
+    <Touch Files="$(UiDir)node_modules\.package-lock.json" />
+  </Target>
+
+  <Target Name="BuildUi" DependsOnTargets="InstallUi" Inputs="@(UiSource)" Outputs="$(UiDir)dist\index.html">
+    <Exec Command="npm run build" WorkingDirectory="$(UiDir)" />
+  </Target>
+
+  <Target Name="IncludeUi" DependsOnTargets="BuildUi" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <UiOutput Include="$(UiDir)dist\**" />
+      <Content Include="@(UiOutput)" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+</Project>

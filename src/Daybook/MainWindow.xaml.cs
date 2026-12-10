@@ -1,0 +1,207 @@
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Microsoft.Web.WebView2.Core;
+
+namespace Daybook;
+
+public partial class MainWindow : Window
+{
+    // .example never resolves on a real network, so this can only ever mean our own files.
+    private const string Host = "daybook.example";
+
+    private readonly PageStore _store;
+    private readonly string _cacheDir;
+    private readonly string _windowFile;
+
+    public MainWindow(PageStore store, string dataDir, string cacheDir)
+    {
+        InitializeComponent();
+        _store = store;
+        _cacheDir = cacheDir;
+        _windowFile = Path.Combine(dataDir, "window.json");
+        RestorePosition();
+        Loaded += async (_, _) => await StartAsync();
+    }
+
+    public void BringToFront()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    /// <summary>Tells the UI that a to-do was added from outside it.</summary>
+    public void PageChanged() => Web.CoreWebView2?.PostWebMessageAsJson("""{"event":"changed"}""");
+
+    private async Task StartAsync()
+    {
+        try
+        {
+            Web.CreationProperties = new() { UserDataFolder = _cacheDir };
+            await Web.EnsureCoreWebView2Async();
+            var core = Web.CoreWebView2;
+
+            // The UI's file names don't change between builds, so drop any cached copy.
+            await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
+
+            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+#if !DEBUG
+            core.Settings.AreDevToolsEnabled = false;
+#endif
+            core.SetVirtualHostNameToFolderMapping(Host, Path.Combine(AppContext.BaseDirectory, "wwwroot"),
+                CoreWebView2HostResourceAccessKind.DenyCors);
+            core.NavigationStarting += (_, e) => e.Cancel = !IsOurs(e.Uri);
+            core.NewWindowRequested += (_, e) => e.Handled = true;
+            core.WebMessageReceived += OnMessage;
+            core.Navigate($"https://{Host}/index.html");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Daybook couldn't start.\n\n{ex.Message}", "Daybook", MessageBoxButton.OK, MessageBoxImage.Error);
+            ((App)Application.Current).Quit();
+        }
+    }
+
+    private static bool IsOurs(string uri) => Uri.TryCreate(uri, UriKind.Absolute, out var u) && u.Host == Host;
+
+    private sealed record Request(int Id, string Method, JsonElement Args);
+
+    private void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (!IsOurs(e.Source)) return;
+        var request = JsonSerializer.Deserialize<Request>(e.WebMessageAsJson, PageStore.Json)!;
+        object reply;
+        try
+        {
+            reply = new { request.Id, Result = Handle(request) };
+        }
+        catch (Exception ex)
+        {
+            reply = new { request.Id, Error = ex.Message };
+        }
+        Web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(reply, PageStore.Json));
+    }
+
+    private object? Handle(Request request)
+    {
+        switch (request.Method)
+        {
+            case "open":
+                return _store.Open(Args<OpenArgs>(request).Date);
+            case "save":
+                _store.Save(Args<DayPage>(request));
+                return null;
+            case "postpone":
+                var p = Args<PostponeArgs>(request);
+                return _store.Postpone(p.Page, p.ItemId, p.Date, p.EntryId);
+            case "bringBack":
+                return _store.BringBack(Args<IdArgs>(request).Id);
+            case "setRepeat":
+                var r = Args<RepeatArgs>(request);
+                return _store.SetRepeat(r.Page, r.ItemId, r.Kind, r.Day);
+            case "stopRepeat":
+                return _store.StopRepeat(Args<IdArgs>(request).Id);
+            case "search":
+                return _store.Search(Args<SearchArgs>(request).Query);
+            case "standup":
+                var text = _store.Standup();
+                if (text.Length > 0) Clipboard.SetDataObject(text.Replace("\n", Environment.NewLine), copy: true);
+                return text;
+            case "getOpenAtStartup":
+                return OpenAtStartup.IsOn;
+            case "setOpenAtStartup":
+                OpenAtStartup.Set(Args<OnArgs>(request).On);
+                return OpenAtStartup.IsOn;
+            case "hasQuickAddKey":
+                return ((App)Application.Current).HasQuickAddKey;
+            case "theme":
+                ApplyTheme(Args<ThemeArgs>(request));
+                return null;
+            default:
+                throw new InvalidOperationException($"Unknown request '{request.Method}'.");
+        }
+    }
+
+    private static T Args<T>(Request request) => request.Args.Deserialize<T>(PageStore.Json)!;
+
+    private sealed record OnArgs(bool On);
+    private sealed record IdArgs(string Id);
+    private sealed record SearchArgs(string Query);
+    private sealed record PostponeArgs(DayPage Page, string ItemId, DateOnly Date, string EntryId);
+    private sealed record RepeatArgs(DayPage Page, string ItemId, RepeatKind? Kind, DayOfWeek Day);
+    private sealed record OpenArgs(DateOnly? Date);
+    private sealed record ThemeArgs(string Background, bool Dark);
+
+    /// <summary>Matches the title bar to the page behind it.</summary>
+    private void ApplyTheme(ThemeArgs theme)
+    {
+        var colour = (Color)ColorConverter.ConvertFromString(theme.Background);
+        Background = new SolidColorBrush(colour);
+        Web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(colour.R, colour.G, colour.B);
+        var handle = new WindowInteropHelper(this).Handle;
+        var dark = theme.Dark ? 1 : 0;
+        var caption = colour.R | colour.G << 8 | colour.B << 16;
+        DwmSetWindowAttribute(handle, 20 /* dark mode */, ref dark, sizeof(int));
+        DwmSetWindowAttribute(handle, 35 /* caption colour */, ref caption, sizeof(int));
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    private sealed record WindowBounds(double Left, double Top, double Width, double Height, bool Maximized, bool TrayTipShown = false);
+
+    private bool _trayTipShown;
+
+    private void RestorePosition()
+    {
+        try
+        {
+            if (!File.Exists(_windowFile)) return;
+            var b = JsonSerializer.Deserialize<WindowBounds>(File.ReadAllText(_windowFile))!;
+            _trayTipShown = b.TrayTipShown;
+            var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+            // Ignore a position on a monitor that's no longer plugged in.
+            if (!screen.Contains(new Point(b.Left + b.Width / 2, b.Top + 20))) return;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            (Left, Top, Width, Height) = (b.Left, b.Top, b.Width, b.Height);
+            if (b.Maximized) WindowState = WindowState.Maximized;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        // Closing tucks it away by the clock, so quick add keeps working. Quit is on the tray icon.
+        if (!((App)Application.Current).IsQuitting)
+        {
+            e.Cancel = true;
+            if (!_trayTipShown) ((App)Application.Current).ShowTrayTip();
+            _trayTipShown = true;
+            SavePosition();
+            Hide();
+            return;
+        }
+        SavePosition();
+    }
+
+    private void SavePosition()
+    {
+        try
+        {
+            var b = RestoreBounds;
+            if (b.IsEmpty) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(_windowFile)!);
+            File.WriteAllText(_windowFile, JsonSerializer.Serialize(
+                new WindowBounds(b.Left, b.Top, b.Width, b.Height, WindowState == WindowState.Maximized, _trayTipShown)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+}

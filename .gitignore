@@ -1,0 +1,24 @@
+# Build output
+bin/
+obj/
+node_modules/
+ui/dist/
+TestResults/
+*.binlog
+*.tsbuildinfo
+
+# Editors and personal settings
+.vs/
+.vscode/
+.idea/
+*.user
+.claude/settings.local.json
+
+# Secrets and logs
+.env
+.env.*
+*.log
+
+# System files
+Thumbs.db
+Desktop.ini

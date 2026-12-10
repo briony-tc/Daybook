@@ -1,0 +1,9 @@
+<Window x:Class="Daybook.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="Daybook" Icon="daybook.ico"
+        Width="860" Height="920" MinWidth="460" MinHeight="420"
+        WindowStartupLocation="CenterScreen" Background="#CFE3E8">
+    <wv2:WebView2 x:Name="Web" DefaultBackgroundColor="#CFE3E8" AllowExternalDrop="False" />
+</Window>

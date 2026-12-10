@@ -1,0 +1,236 @@
+using Daybook;
+using Xunit;
+
+public sealed class PageStoreTests : IDisposable
+{
+    private static readonly DateOnly Mon = new(2026, 12, 7);
+    private readonly string _dir = Directory.CreateTempSubdirectory("daybook-test").FullName;
+    private DateOnly _today = Mon;
+    private PageStore Store => new(_dir, () => _today);
+
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    private static TodoItem Todo(string text, bool done = false, int depth = 0) =>
+        new() { Text = text, Done = done, Depth = depth, AddedOn = Mon };
+
+    private void SaveMonday(params Category[] categories)
+    {
+        var page = Store.Open().Page;
+        page.Categories.AddRange(categories);
+        Store.Save(page);
+    }
+
+    [Fact]
+    public void First_ever_page_is_empty()
+    {
+        var view = Store.Open();
+        Assert.Equal(Mon, view.Page.Date);
+        Assert.Empty(view.Page.Categories);
+        Assert.False(view.ReadOnly);
+    }
+
+    [Fact]
+    public void New_day_brings_over_only_unfinished_categories_and_todos()
+    {
+        SaveMonday(
+            new Category { Name = "Website", Colour = "pink", Items = [Todo("feedback", done: true), Todo("sign off"), Todo("Prices", true, 1), Todo("Photos", depth: 1)] },
+            new Category { Name = "Misc", Items = [Todo("tests", done: true)] },
+            new Category { Name = "Empty" });
+
+        _today = Mon.AddDays(1);
+        var page = Store.Open().Page;
+
+        Assert.Equal(["Website", "Empty"], page.Categories.Select(c => c.Name));
+        Assert.Equal("pink", page.Categories[0].Colour);
+        Assert.Equal([("sign off", 0), ("Photos", 1)], page.Categories[0].Items.Select(i => (i.Text, i.Depth)));
+        Assert.All(page.Categories[0].Items, i => Assert.Equal(Mon, i.AddedOn));
+        Assert.Equal(2, page.CarriedCount);
+    }
+
+    [Fact]
+    public void Yesterday_keeps_its_record_and_is_read_only()
+    {
+        SaveMonday(new Category { Name = "Misc", Items = [Todo("a", done: true), Todo("b")] });
+        _today = Mon.AddDays(1);
+        Store.Open();
+
+        var monday = Store.Open(Mon);
+        Assert.True(monday.ReadOnly);
+        Assert.Equal(2, monday.Page.Categories[0].Items.Count);
+        Assert.Throws<InvalidOperationException>(() => Store.Save(monday.Page));
+    }
+
+    [Fact]
+    public void Weekend_gap_carries_from_the_last_page()
+    {
+        SaveMonday(new Category { Name = "Misc", Items = [Todo("a")] });
+        _today = Mon.AddDays(5);
+        Assert.Equal(Mon, Store.Open().Page.CarriedFrom);
+    }
+
+    [Fact]
+    public void Reopening_the_same_day_does_not_carry_twice()
+    {
+        SaveMonday(new Category { Name = "Misc", Items = [Todo("a")] });
+        _today = Mon.AddDays(1);
+        Store.Open();
+        Assert.Single(Store.Open().Page.Categories);
+    }
+
+    [Fact]
+    public void Edit_landing_just_after_midnight_is_kept_and_carried()
+    {
+        var page = Store.Open().Page;
+        _today = Mon.AddDays(1);
+        page.Categories.Add(new Category { Name = "Late", Items = [Todo("a")] });
+        Store.Save(page);
+        Assert.Equal("Late", Store.Open().Page.Categories.Single().Name);
+    }
+
+    [Fact]
+    public void Unreadable_page_is_set_aside_not_lost()
+    {
+        File.WriteAllText(Path.Combine(_dir, "2026-12-07.json"), "{ nope");
+        Assert.Empty(Store.Open().Page.Categories);
+        Assert.Contains(Directory.GetFiles(_dir), f => f.Contains("unreadable") && File.ReadAllText(f) == "{ nope");
+    }
+
+    [Fact]
+    public void Collapsed_categories_stay_collapsed_the_next_day()
+    {
+        SaveMonday(new Category { Name = "Website", Collapsed = true, Items = [Todo("a")] }, new Category { Name = "Misc", Items = [Todo("b")] });
+        _today = Mon.AddDays(1);
+        Assert.Equal([true, false], Store.Open().Page.Categories.Select(c => c.Collapsed));
+    }
+
+    private DayPage Next(int days = 1)
+    {
+        _today = _today.AddDays(days);
+        return Store.Open().Page;
+    }
+
+    private static IEnumerable<string> Texts(DayPage page) => page.Categories.SelectMany(c => c.Items).Select(i => i.Text);
+
+    [Fact]
+    public void Waiting_carries_over()
+    {
+        var todo = Todo("feedback");
+        todo.Waiting = true;
+        SaveMonday(new Category { Name = "Website", Items = [todo] });
+        Assert.True(Next().Categories[0].Items[0].Waiting);
+    }
+
+    [Fact]
+    public void Postponed_todo_leaves_with_its_subtasks_and_returns_on_the_day()
+    {
+        SaveMonday(new Category { Name = "Website", Colour = "pink", Items = [Todo("a"), Todo("a1", depth: 1), Todo("b", done: true)] });
+        var page = Store.Open().Page;
+        var view = Store.Postpone(page, page.Categories[0].Items[0].Id, Mon.AddDays(3), "e1");
+        Assert.Equal(["b"], Texts(view.Page));
+        Assert.Single(view.Later);
+
+        Assert.Empty(Texts(Next()));
+        var thursday = Next(2);
+        Assert.Equal(["a", "a1"], Texts(thursday));
+        Assert.Equal("pink", thursday.Categories.Single().Colour);
+        Assert.Empty(Store.Open().Later);
+        Assert.Equal(["a", "a1"], Texts(Store.Open().Page));
+    }
+
+    [Fact]
+    public void Postponed_todo_can_be_brought_back_and_must_go_to_the_future()
+    {
+        SaveMonday(new Category { Name = "Website", Items = [Todo("a")] });
+        var page = Store.Open().Page;
+        Assert.Throws<InvalidOperationException>(() => Store.Postpone(page, page.Categories[0].Items[0].Id, Mon, "e1"));
+        Store.Postpone(page, page.Categories[0].Items[0].Id, Mon.AddDays(1), "e1");
+        var view = Store.BringBack("e1");
+        Assert.Equal(["a"], Texts(view.Page));
+        Assert.Empty(view.Later);
+    }
+
+    [Fact]
+    public void Daily_repeat_comes_back_after_its_done_but_never_doubles_up()
+    {
+        SaveMonday(new Category { Name = "Misc", Items = [Todo("emails")] });
+        var page = Store.Open().Page;
+        page = Store.SetRepeat(page, page.Categories[0].Items[0].Id, RepeatKind.Daily, default).Page;
+        page.Categories[0].Items[0].Done = true;
+        Store.Save(page);
+
+        Assert.Equal(["emails"], Texts(Next()));
+        Assert.Equal(["emails"], Texts(Next()));
+    }
+
+    [Theory]
+    [InlineData(RepeatKind.Weekly, DayOfWeek.Thursday, 2, false)] // Wednesday
+    [InlineData(RepeatKind.Weekly, DayOfWeek.Thursday, 3, true)]
+    [InlineData(RepeatKind.Weekly, DayOfWeek.Thursday, 4, true)] // Thursday was skipped
+    [InlineData(RepeatKind.Weekly, DayOfWeek.Monday, 6, false)]
+    [InlineData(RepeatKind.Weekly, DayOfWeek.Monday, 7, true)]
+    [InlineData(RepeatKind.Weekdays, default(DayOfWeek), 5, false)] // Saturday
+    [InlineData(RepeatKind.Weekdays, default(DayOfWeek), 7, true)]
+    public void Repeats_fall_on_the_right_days(RepeatKind kind, DayOfWeek day, int daysLater, bool due) =>
+        Assert.Equal(due, new RepeatRule { Kind = kind, Day = day }.IsDue(Mon.AddDays(daysLater), Mon));
+
+    [Fact]
+    public void Rewording_a_repeat_sticks_and_stopping_it_stops()
+    {
+        SaveMonday(new Category { Name = "Misc", Items = [Todo("emails")] });
+        var page = Store.Open().Page;
+        page = Store.SetRepeat(page, page.Categories[0].Items[0].Id, RepeatKind.Daily, default).Page;
+        page.Categories[0].Items[0].Text = "inbox";
+        page.Categories[0].Items[0].Done = true;
+        Store.Save(page);
+        var next = Next();
+        Assert.Equal(["inbox"], Texts(next));
+
+        Store.StopRepeat(Store.Open().Repeats.Single().Id);
+        next.Categories[0].Items[0].Done = true;
+        Store.Save(next);
+        Assert.Empty(Texts(Next()));
+    }
+
+    [Fact]
+    public void Search_lists_a_carried_todo_once_where_it_was_finished()
+    {
+        SaveMonday(new Category { Name = "Newsletter", Items = [Todo("Duplicate emails"), Todo("other")] });
+        var page = Next();
+        page.Categories[0].Items[0].Done = true;
+        Store.Save(page);
+        Next();
+
+        var hit = Assert.Single(Store.Search("EMAIL newsletter"));
+        Assert.Equal((Mon.AddDays(1), true), (hit.Date, hit.Done));
+        Assert.Empty(Store.Search("  "));
+    }
+
+    [Fact]
+    public void Standup_covers_done_today_and_waiting()
+    {
+        var waiting = Todo("sign off");
+        waiting.Waiting = true;
+        SaveMonday(new Category { Name = "Website", Items = [Todo("export", true), Todo("zip", true, 1), Todo("report"), Todo("draft", true, 1), waiting] });
+        Next();
+        Assert.Equal("Done Monday 7/12\n- Website: export\n- Website: report - draft\n\nToday\n- Website: report\n\nWaiting on\n- Website: sign off", Store.Standup());
+    }
+
+    [Fact]
+    public void Quick_add_joins_an_existing_category_or_starts_one()
+    {
+        SaveMonday(new Category { Name = "Website", Items = [Todo("a")] });
+        Store.QuickAdd(" b ", "website");
+        Store.QuickAdd("c", "Misc");
+        var page = Store.Open().Page;
+        Assert.Equal(["Website", "Misc"], page.Categories.Select(c => c.Name));
+        Assert.Equal(["a", "b", "c"], Texts(page));
+    }
+
+    [Fact]
+    public void Finished_categories_are_offered_again()
+    {
+        SaveMonday(new Category { Name = "Misc", Items = [Todo("a", done: true)] });
+        _today = Mon.AddDays(1);
+        Assert.Equal("Misc", Store.Open().RecentCategories.Single().Name);
+    }
+}
