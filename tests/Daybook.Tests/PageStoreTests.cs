@@ -21,6 +21,50 @@ public sealed class PageStoreTests : IDisposable
     }
 
     [Fact]
+    public void Teams_assignment_stays_muted_across_polls_and_enters_the_page_once_when_accepted()
+    {
+        var assignment = new TeamsAssignment("key", "chat", "message", "Write release notes", "Alex",
+            DateTimeOffset.UtcNow, IsOwn: false);
+        Store.CaptureTeamsMessages([assignment], []);
+        Assert.Single(Store.OpenTeamsInbox().Pending);
+        Assert.Empty(Store.Open().Page.Categories);
+
+        Store.DecideTeamsAssignment(assignment.Key, "mute");
+        Store.CaptureTeamsMessages([assignment], []);
+        Assert.Empty(Store.OpenTeamsInbox().Pending);
+        Assert.Single(Store.OpenTeamsInbox().Muted);
+
+        Store.DecideTeamsAssignment(assignment.Key, "unmute");
+        Store.DecideTeamsAssignment(assignment.Key, "accept");
+        Store.CaptureTeamsMessages([assignment], []);
+        Assert.Empty(Store.OpenTeamsInbox().Pending);
+        var category = Assert.Single(Store.Open().Page.Categories);
+        Assert.False(category.InClientView);
+        var item = Assert.Single(category.Items);
+        Assert.Equal(assignment.Text, item.Text);
+        Assert.Equal(assignment.Key, item.TeamsKey);
+    }
+
+    [Fact]
+    public void Teams_reply_after_rollover_updates_the_carried_task_once()
+    {
+        var assignment = new TeamsAssignment("key", "chat", "message", "Review the draft", "Me",
+            DateTimeOffset.UtcNow, IsOwn: true);
+        Store.CaptureTeamsMessages([assignment], []);
+        _today = Mon.AddDays(1);
+        var reply = new TeamsCommand("reply", assignment.Key, "wip", DateTimeOffset.UtcNow);
+        Store.CaptureTeamsMessages([assignment], [reply]);
+
+        var page = Store.Open().Page;
+        var item = Assert.Single(Assert.Single(page.Categories).Items);
+        Assert.True(item.InProgress);
+        item.InProgress = false;
+        Store.Save(page);
+        Store.CaptureTeamsMessages([assignment], [reply]);
+        Assert.False(Assert.Single(Assert.Single(Store.Open().Page.Categories).Items).InProgress);
+    }
+
+    [Fact]
     public void First_ever_page_is_empty()
     {
         var view = Store.Open();

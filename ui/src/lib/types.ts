@@ -3,7 +3,7 @@ export const COLOURS = ['aqua', 'yellow', 'pink', 'green', 'lilac', 'coral'] as 
 export const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const
 
 export interface Item {
-  id: string; text: string; done: boolean; waiting: boolean; depth: number; addedOn: string; repeatId: string | null
+  id: string; text: string; done: boolean; waiting: boolean; inProgress?: boolean; depth: number; addedOn: string; repeatId: string | null
 }
 export interface Repeat { kind: 'daily' | 'weekdays' | 'weekly'; day: string }
 export interface RepeatRule extends Repeat { id: string; text: string; category: string; colour: string }

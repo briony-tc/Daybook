@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { call, onChanged } from './lib/bridge'
+  import { call, onChanged, onShowTasks, onTeamsReady } from './lib/bridge'
   import { addDays, localIso, short, weekday } from './lib/dates'
   import * as outline from './lib/outline'
   import { COLOURS, type Category, type Item, type Page, type PageView, type Repeat, type RepeatRule, type SearchHit } from './lib/types'
@@ -12,12 +12,17 @@
   import Search from './lib/Search.svelte'
   import Settings from './lib/Settings.svelte'
   import Tick from './lib/Tick.svelte'
+  import Tasks from './lib/Tasks.svelte'
+  import { setLane, type Lane } from './lib/kanban'
   import Tooltip from './lib/Tooltip.svelte'
 
   let view = $state<PageView | null>(null)
   let error = $state('')
   let notice = $state('')
   let searching = $state(false)
+  let tasks = $state(false)
+  let applyingTeams = $state(false)
+  let teamsQueued = false
   /** The month (yyyy-mm) being looked back on, if any. */
   let lookBack = $state('')
   let settings = $state<{ x: number; y: number } | null>(null)
@@ -57,13 +62,79 @@
   }
 
   async function save() {
-    if (!view || locked) return
+    if (!view || locked) return false
     try {
       await call('save', $state.snapshot(view.page))
       error = ''
+      return true
     } catch (e) {
       error = `Your last change wasn't saved. ${(e as Error).message}`
+      return false
     }
+  }
+
+  async function showTasks() {
+    if (!view) await open()
+    if (!view || clientView) return
+    if (locked && !await change('open', {})) return
+    tasks = true
+    searching = false
+    lookBack = ''
+    menu = null
+    scrollTo(0, 0)
+  }
+
+  // Apply chat changes after already posted saves and pause editing until the page comes back.
+  function queueTeamsChanges() {
+    teamsQueued = true
+    void applyTeamsChanges()
+  }
+
+  async function applyTeamsChanges() {
+    if (!teamsQueued || applyingTeams || document.activeElement?.matches('input, textarea, select')) return
+    if (document.querySelector('dialog[open]')) return
+    applyingTeams = true
+    teamsQueued = false
+    try {
+      const date = view?.readOnly ? view.page.date : undefined
+      const next = await call<PageView | null>('teamsApply', { date })
+      if (next) view = next
+    } catch (e) {
+      error = `Couldn't import Teams tasks. ${(e as Error).message}`
+    } finally {
+      applyingTeams = false
+      if (teamsQueued) void applyTeamsChanges()
+    }
+  }
+
+  async function saveBoard(previous: Page) {
+    if (await save()) return true
+    if (view?.page.date === previous.date) view.page = previous
+    return false
+  }
+
+  async function addBoardTask(text: string, lane: Lane) {
+    if (locked || clientView) return false
+    const previous = $state.snapshot(page)
+    let category = page.categories.find(cat => !cat.inClientView && cat.name.trim().toLowerCase() === 'tasks')
+    if (!category) {
+      page.categories.push({ id: newId(), name: 'Tasks', colour: 'aqua', done: false, collapsed: false, inClientView: false, items: [] })
+      category = page.categories[page.categories.length - 1]
+    }
+    category.items.push(newItem(text))
+    setLane(category.items, category.items.length - 1, lane)
+    return saveBoard(previous)
+  }
+
+  async function editBoardTask(category: Category, item: Item, text: string, lane: Lane) {
+    if (locked || clientView) return false
+    const current = page.categories.find(cat => cat.id === category.id)
+    const index = current?.items.findIndex(entry => entry.id === item.id) ?? -1
+    if (!current || index < 0) return false
+    const previous = $state.snapshot(page)
+    current.items[index].text = text
+    setLane(current.items, index, lane)
+    return saveBoard(previous)
   }
 
   /** Asks for a change that C# makes, such as moving a to-do to another day. */
@@ -101,6 +172,10 @@
 
   onMount(() => {
     open()
+    onShowTasks(showTasks)
+    onTeamsReady(queueTeamsChanges)
+    queueTeamsChanges()
+    addEventListener('focusout', () => setTimeout(applyTeamsChanges, 0))
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaint)
     addEventListener('focus', turnPage)
     onChanged(() => {
@@ -108,9 +183,11 @@
     })
     call<boolean>('hasQuickAddKey').then((has) => (hasQuickAddKey = has))
     addEventListener('keydown', (e) => {
+      if (applyingTeams) return
       if (e.ctrlKey && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         if (clientView) return
+        tasks = false
         menu = null
         lookBack = ''
         searching = true
@@ -123,6 +200,7 @@
     setInterval(() => {
       const typing = document.hasFocus() && document.activeElement?.matches('input, textarea')
       if (!typing) turnPage()
+      void applyTeamsChanges()
     }, 20_000)
   })
 
@@ -151,7 +229,10 @@
     cat.done = done
     for (const item of cat.items) {
       item.done = done
-      if (done) item.waiting = false
+      if (done) {
+        item.waiting = false
+        item.inProgress = false
+      }
     }
     save()
   }
@@ -234,6 +315,7 @@
   function toggleWaiting(item: Item) {
     if (item.done || clientView) return
     item.waiting = !item.waiting
+    if (item.waiting) item.inProgress = false
     save()
   }
 
@@ -272,6 +354,7 @@
   // ---- Client view ----
 
   async function toggleClientView() {
+    tasks = false
     if (!view) return
     if (clientView) {
       await change('setClientView', { on: false })
@@ -481,11 +564,15 @@
 {/if}
 
 {#if view}
-  <div class="book">
-    <main class="paper" aria-label="{weekday(page.date)} {short(page.date)}">
+  <div class="book" class:task-book={tasks && !clientView} inert={applyingTeams}>
+    <main class="paper" aria-label={tasks && !clientView ? 'Tasks' : weekday(page.date) + ' ' + short(page.date)}>
       <div class="rings" aria-hidden="true"></div>
 
-      {#if searching}
+      {#if tasks && !clientView}
+        <Tasks categories={shown} onadd={addBoardTask} onedit={editBoardTask}
+          onmove={(category, item, lane) => editBoardTask(category, item, item.text, lane)}
+          onremove={removeItem} onpage={(next) => { view = next }} />
+      {:else if searching}
         <Search today={view.today} onpick={showHit} onclose={() => (searching = false)} onerror={(m) => (error = m)} />
       {:else if lookBack}
         <LookBack days={view.days} bind:month={lookBack} onopen={open} onclose={() => (lookBack = '')} onerror={(m) => (error = m)} />
@@ -638,14 +725,17 @@
 
     {#if !clientView}
       <nav class="tabs" aria-label="Pages">
+        <button class:current={tasks} aria-current={tasks ? 'page' : undefined} onclick={showTasks}>
+          <span class="wd">Tasks</span>
+        </button>
         {#each recentDays as day (day)}
-          <button class:current={day === page.date && !lookBack} aria-current={day === page.date && !lookBack ? 'page' : undefined} onclick={() => open(day)}>
+          <button class:current={!tasks && day === page.date && !lookBack} aria-current={!tasks && day === page.date && !lookBack ? 'page' : undefined} onclick={() => { tasks = false; open(day) }}>
             <span class="wd">{day === view.today ? 'Today' : weekday(day, 'short')}</span>
             <span>{short(day)}</span>
           </button>
         {/each}
         {#if lastOlderDay}
-          <button class="earlier" class:current={onOlderPage || !!lookBack} aria-label="Earlier pages" data-tip="Pages from more than a week ago" onclick={openLookBack}>
+          <button class="earlier" class:current={!tasks && (onOlderPage || !!lookBack)} aria-label="Earlier pages" data-tip="Pages from more than a week ago" onclick={() => { tasks = false; openLookBack() }}>
             <span class="wd">Earlier</span>
           </button>
         {/if}

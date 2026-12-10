@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace Daybook;
 
-public sealed class PageStore(string folder, Func<DateOnly> today)
+public sealed partial class PageStore(string folder, Func<DateOnly> today)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -61,7 +61,7 @@ public sealed class PageStore(string folder, Func<DateOnly> today)
                 copy.Items.Add(new TodoItem
                 {
                     Text = item.Text, Depth = depth, AddedOn = item.AddedOn,
-                    Waiting = item.Waiting, RepeatId = item.RepeatId,
+                    Waiting = item.Waiting, InProgress = item.InProgress, TeamsKey = item.TeamsKey, RepeatId = item.RepeatId,
                 });
                 maxDepth = depth + 1;
             }
