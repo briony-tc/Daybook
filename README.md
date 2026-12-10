@@ -24,11 +24,11 @@ Closing the window leaves Daybook by the clock so quick add keeps working. To qu
 
 Open **Tasks → Teams inbox** and connect with your work account. Daybook uses the same Microsoft Entra app registration as TaskBoard, with delegated permissions to read chats and identify your account.
 
-- Send a `#task` message to create your own to-do. When someone else sends a `#task` message and @mentions you, it goes to your inbox.
+- Send a `#task` message without mentioning anyone to create your own to-do. To assign it to someone else, pick their name from Teams' @mention list. The assignment goes to the recipient's inbox.
 - **Accept** adds the assignment to today's private Teams category. **Mute** hides that assignment in Daybook. Use **Muted assignments → Unmute** to restore it.
 - Quote a captured task in Teams and reply with `#done`, `#wip`, `#blocked`, `#todo` or `#delete` to update it in Daybook. Commands are read from your own replies.
 
-Daybook reads the recent messages from your 20 most recently active chats while it is running. TaskBoard's video-call background feature still runs from the separate TaskBoard tray app.
+Daybook checks the recent messages from your 20 most recently active chats every 30 seconds while it is running. TaskBoard's video-call background feature still runs from the separate TaskBoard tray app.
 
 ## Client view
 

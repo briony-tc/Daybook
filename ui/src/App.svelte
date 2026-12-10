@@ -27,6 +27,7 @@
   let notice = $state('')
   let searching = $state(false)
   let tasks = $state(false)
+  let tasksView = $state<'board' | 'teams'>('board')
   let pomodoro = $state(loadPomodoro())
   let timerOpen = $state(false)
   let timerSetup = $state<string | null>(null)
@@ -105,7 +106,7 @@
   function focusChoices() {
     return shown.flatMap(category => {
       const title = category.name.trim() || 'Uncategorised'
-      const tasks = category.items.filter(item => !item.done && item.text.trim())
+      const tasks = category.items.filter(item => !item.done && !item.waiting && item.text.trim())
         .map(item => ({ id: item.id, title: item.text.trim(), category: title }))
       if (!tasks.length) return []
       const choices: { key: string; label: string; target: Exclude<FocusTarget, null> }[] = [
@@ -729,9 +730,9 @@
         <Pomodoro session={pomodoro.session} remaining={timeLeft} completed={completedFocusCount}
           onpause={pauseOrResumeSession} onreset={resetSession} onstop={endSession} onnext={nextSharedTask} />
       {:else if tasks && !clientView}
-        <Tasks categories={shown} {pendingTeams} onadd={addBoardTask} onedit={editBoardTask}
+        <Tasks categories={shown} {pendingTeams} bind:tab={tasksView} onadd={addBoardTask} onedit={editBoardTask}
           onmove={(category, item, lane) => editBoardTask(category, item, item.text, lane)}
-          onremove={removeItem} {pomodoroEnabled} onfocus={(item) => (timerSetup = item ? 'task:' + item.id : '')}
+          onremove={removeItem} {pomodoroEnabled} onfocus={(item) => (timerSetup = 'task:' + item.id)}
           onpage={(next) => { view = next }} />
       {:else if searching}
         <Search today={view.today} onpick={showHit} onclose={() => (searching = false)} onerror={(m) => (error = m)} />
@@ -801,7 +802,7 @@
               {/if}
               {#if !locked}
                 <span class="tools">
-                  {#if pomodoroEnabled && !clientView && cat.items.some(item => !item.done && item.text.trim())}
+                  {#if pomodoroEnabled && !clientView && cat.items.some(item => !item.done && !item.waiting && item.text.trim())}
                     <FocusButton label={'Set timer for category ' + (cat.name || 'Uncategorised')} onclick={() => (timerSetup = 'category:' + cat.id)} />
                   {/if}
                   <button class="grip" tabindex="-1" aria-hidden="true" data-tip="Drag to move (or Alt + arrows)" onpointerdown={(e) => startDrag(e, 'category', cat.id, page.categories, save)}></button>
@@ -826,7 +827,7 @@
                     {#if details(item)}<span class="since">{details(item)}</span>{/if}
                     {#if !locked && item.text}
                       <span class="tools">
-                        {#if pomodoroEnabled && !clientView && !item.done && item.text.trim()}
+                        {#if pomodoroEnabled && !clientView && !item.done && !item.waiting && item.text.trim()}
                           <FocusButton label={'Set timer for ' + item.text} onclick={() => (timerSetup = 'task:' + item.id)} />
                         {/if}
                         {#if !clientView}<button class="x more" aria-label="Options for {item.text}" aria-haspopup="dialog" data-tip="Waiting, not today, repeat" onclick={(e) => openMenu(e.currentTarget, cat, item)}>⋯</button>{/if}

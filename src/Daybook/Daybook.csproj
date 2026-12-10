@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <Resource Include="daybook.ico" />
+    <InternalsVisibleTo Include="Daybook.Tests" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
   </ItemGroup>

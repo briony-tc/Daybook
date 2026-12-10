@@ -58,6 +58,7 @@
   <div>
     <h2>Microsoft Teams</h2>
     {#if teams}<p>{teams.account ?? 'Disconnected'}</p>{/if}
+    {#if teams?.account}<p>Checks every 30 seconds while Daybook is running.</p>{/if}
   </div>
   <div class="actions">
     {#if teams?.account}
