@@ -173,10 +173,10 @@ kbd { font: 500 12px/1 'Segoe UI', sans-serif; padding: 2px 5px; border-radius: 
 .toolbar button:disabled { opacity: 0.4; }
 
 /* ---- Toolbar, search ---- */
-.toolbar { position: absolute; top: 18px; right: 29px; display: flex; gap: 2px; color: var(--pencil); }
-.toolbar button { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; }
+.toolbar { position: absolute; top: 18px; right: 29px; display: flex; align-items: center; gap: 2px; color: var(--pencil); }
+.toolbar button, .toolbar button.focus-button { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; }
 .toolbar button:hover { color: var(--accent); background: var(--rule); }
-.toolbar svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.toolbar svg, .toolbar .focus-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .search input { flex: 1; min-width: 0; font-size: 28px; font-weight: 500; line-height: var(--row); height: var(--row); }
 .hits button { display: flex; align-items: flex-start; gap: 4px; width: 100%; min-height: var(--row); text-align: left; }
 .hits .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
