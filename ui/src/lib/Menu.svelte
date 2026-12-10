@@ -1,6 +1,7 @@
 <script lang="ts">
   // The ⋯ menu on a to-do.
   import { onMount } from 'svelte'
+  import { closeOnLeave } from './popover'
   import { addDays, nextMonday, short } from './dates'
   import { DAYS, type Item, type Repeat, type RepeatRule } from './types'
 
@@ -30,14 +31,7 @@
     left = Math.max(8, Math.min(x - el.offsetWidth, document.documentElement.clientWidth - el.offsetWidth - 8))
     top = Math.max(8, Math.min(y, innerHeight - el.offsetHeight - 8))
     el.querySelector<HTMLElement>('button, select')?.focus({ preventScroll: true })
-    const away = (e: Event) => {
-      if (!(e.target instanceof Node && el.contains(e.target))) onclose()
-    }
-    const stop = new AbortController()
-    addEventListener('pointerdown', away, { capture: true, signal: stop.signal })
-    addEventListener('scroll', away, { signal: stop.signal })
-    addEventListener('resize', away, { signal: stop.signal })
-    return () => stop.abort()
+    return closeOnLeave(el, () => onclose())
   })
 
   function chooseRepeat(value: string) {

@@ -25,11 +25,13 @@ public sealed class PageStore(string folder, Func<DateOnly> today)
     {
         var now = today();
         var current = OpenToday();
+        var clientView = LoadClientView();
+        if (clientView.Since is not null) date = null; // past pages could show other clients
         var page = date is { } d && d != now ? Load(d) ?? current : current;
         var isToday = page.Date == now;
         var planner = LoadPlanner();
         return new PageView(page, !isToday, now, Days(), isToday ? RecentCategories(page) : [],
-            planner.Later.OrderBy(e => e.Date).ToList(), planner.Repeats);
+            planner.Later.OrderBy(e => e.Date).ToList(), planner.Repeats, clientView.Since);
     }
 
     /// <summary>
@@ -51,7 +53,7 @@ public sealed class PageStore(string folder, Func<DateOnly> today)
 
         foreach (var category in previous.Categories.Where(c => !c.IsComplete()))
         {
-            var copy = new Category { Name = category.Name, Colour = category.Colour, Collapsed = category.Collapsed };
+            var copy = new Category { Name = category.Name, Colour = category.Colour, Collapsed = category.Collapsed, InClientView = category.InClientView };
             var maxDepth = 0;
             foreach (var item in category.Items.Where(i => !i.Done && !string.IsNullOrWhiteSpace(i.Text)))
             {
@@ -105,12 +107,19 @@ public sealed class PageStore(string folder, Func<DateOnly> today)
         return page;
     }
 
-    private static void AddItems(DayPage page, string category, string colour, IEnumerable<TodoItem> items)
+    /// <param name="forClient">
+    /// Set when adding from client view. It settles which category to use if two share a name, so that nothing
+    /// private lands where a client can see it.
+    /// </param>
+    private static void AddItems(DayPage page, string category, string colour, IEnumerable<TodoItem> items, bool forClient = false)
     {
-        var target = page.Categories.FirstOrDefault(c => SameName(c.Name, category));
+        var matches = page.Categories.Where(c => SameName(c.Name, category)).ToList();
+        var target = forClient
+            ? matches.FirstOrDefault(c => c.InClientView)
+            : matches.FirstOrDefault(c => !c.InClientView) ?? matches.FirstOrDefault();
         if (target is null)
         {
-            target = new Category { Name = category.Trim(), Colour = colour };
+            target = new Category { Name = category.Trim(), Colour = colour, InClientView = forClient };
             page.Categories.Add(target);
         }
         var existing = page.Categories.SelectMany(c => c.Items).Select(i => i.Id).ToHashSet();
@@ -229,17 +238,31 @@ public sealed class PageStore(string folder, Func<DateOnly> today)
         if (changed) WritePlanner(planner);
     }
 
-    // ---- Quick add ----
+    // ---- Client view and quick add ----
 
-    public IReadOnlyList<RecentCategory> TodaysCategories() =>
-        OpenToday().Categories.Where(c => !string.IsNullOrWhiteSpace(c.Name))
+    public bool IsClientView => LoadClientView().Since is not null;
+
+    /// <summary>Turns client view on or off, saving the page first if its visible categories were just chosen.</summary>
+    public PageView SetClientView(bool on, DayPage? page = null)
+    {
+        if (page is not null) Save(page);
+        WriteFile(ClientViewPath, new ClientView(on ? today() : null));
+        return Open();
+    }
+
+    public IReadOnlyList<RecentCategory> TodaysCategories()
+    {
+        var clientView = IsClientView;
+        return OpenToday().Categories
+            .Where(c => !string.IsNullOrWhiteSpace(c.Name) && (!clientView || c.InClientView))
             .Select(c => new RecentCategory(c.Name.Trim(), c.Colour)).ToList();
+    }
 
     public void QuickAdd(string text, string category)
     {
         var page = OpenToday();
         var colour = Colours.FirstOrDefault(x => page.Categories.All(c => c.Colour != x)) ?? Colours[0];
-        AddItems(page, category, colour, [new TodoItem { Text = text.Trim(), AddedOn = today() }]);
+        AddItems(page, category, colour, [new TodoItem { Text = text.Trim(), AddedOn = today() }], forClient: IsClientView);
         Write(page);
     }
 
@@ -345,6 +368,10 @@ public sealed class PageStore(string folder, Func<DateOnly> today)
     private void Write(DayPage page) => WriteFile(PathFor(page.Date), page);
 
     private Planner LoadPlanner() => Read<Planner>(PlannerPath) ?? new Planner();
+
+    private string ClientViewPath => Path.Combine(folder, "client-view.json");
+
+    private ClientView LoadClientView() => Read<ClientView>(ClientViewPath) ?? new ClientView(null);
 
     private void WritePlanner(Planner planner) => WriteFile(PlannerPath, planner);
 

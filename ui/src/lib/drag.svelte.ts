@@ -43,9 +43,12 @@ function categorySlots(cats: Category[], id: string): Slot[] {
   const rest = cats.filter((c) => c.id !== id)
   const slot = (index: number, y: number, r: DOMRect): Slot =>
     ({ y, left: r.left, width: r.width, cat: 0, index, depth: 0 })
-  return rest.flatMap((cat, i) => {
-    const r = document.querySelector(`[data-cat="${cat.id}"]`)!.getBoundingClientRect()
-    const last = i === rest.length - 1 ? [slot(i + 1, r.bottom + 10, r)] : []
+  const sections = rest.map((cat) => document.querySelector(`[data-cat="${cat.id}"]`))
+  const lastShown = sections.findLastIndex((s) => s)
+  return sections.flatMap((section, i) => {
+    if (!section) return [] // hidden by client view
+    const r = section.getBoundingClientRect()
+    const last = i === lastShown ? [slot(i + 1, r.bottom + 10, r)] : []
     return [slot(i, r.top - 10, r), ...last]
   })
 }

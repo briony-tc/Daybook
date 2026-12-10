@@ -4,7 +4,9 @@
   import { addDays, localIso, short, weekday } from './lib/dates'
   import * as outline from './lib/outline'
   import { COLOURS, type Category, type Item, type Page, type PageView, type Repeat, type RepeatRule, type SearchHit } from './lib/types'
+  import { deskColour, paintDesk } from './lib/desk'
   import { drag, startDrag } from './lib/drag.svelte'
+  import ClientPicker from './lib/ClientPicker.svelte'
   import Menu from './lib/Menu.svelte'
   import Search from './lib/Search.svelte'
   import Settings from './lib/Settings.svelte'
@@ -15,6 +17,7 @@
   let notice = $state('')
   let searching = $state(false)
   let settings = $state<{ x: number; y: number } | null>(null)
+  let picker = $state<{ x: number; y: number } | null>(null)
   let found = $state('')
   let hasQuickAddKey = $state(false)
   let showShortcuts = $state(localStorage.getItem('showShortcuts') !== 'no')
@@ -25,7 +28,10 @@
 
   const page = $derived(view?.page as Page)
   const locked = $derived(view?.readOnly ?? true)
-  const all = $derived(view ? view.page.categories.flatMap((c) => c.items) : [])
+  const clientView = $derived(!!view?.clientViewSince)
+  /** The categories on show. Everything the page displays must come from here, so client view hides the rest. */
+  const shown = $derived(view ? view.page.categories.filter((c) => !clientView || c.inClientView) : [])
+  const all = $derived(shown.flatMap((c) => c.items))
   const doneCount = $derived(all.filter((i) => i.done).length)
   const waitingCount = $derived(all.filter((i) => i.waiting && !i.done).length)
   const finished = $derived(all.length > 0 && doneCount === all.length)
@@ -73,15 +79,24 @@
     if (view && view.today !== localIso()) open()
   }
 
+  // In client view the desk takes the colours of the categories on show. It tells you it's on without telling the client.
+  $effect(() => {
+    repaint()
+  })
+
+  function repaint() {
+    paintDesk(clientView ? shown.map((c) => c.colour) : null)
+    syncTheme()
+  }
+
+  /** Matches the title bar to the desk. */
   function syncTheme() {
-    const background = getComputedStyle(document.documentElement).getPropertyValue('--desk').trim()
-    call('theme', { background, dark: matchMedia('(prefers-color-scheme: dark)').matches }).catch(() => {})
+    call('theme', { background: deskColour(), dark: matchMedia('(prefers-color-scheme: dark)').matches }).catch(() => {})
   }
 
   onMount(() => {
     open()
-    syncTheme()
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncTheme)
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaint)
     addEventListener('focus', turnPage)
     onChanged(() => {
       if (view?.page.date === localIso()) change('open', {})
@@ -90,8 +105,12 @@
     addEventListener('keydown', (e) => {
       if (e.ctrlKey && e.key.toLowerCase() === 'f') {
         e.preventDefault()
+        if (clientView) return
         menu = null
         searching = true
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault()
+        if (!e.repeat) toggleClientView()
       }
     })
     // Never mid-sentence: only while nothing is being typed.
@@ -140,7 +159,7 @@
   function addCategory(name = '', colour?: string) {
     const unused = COLOURS.find((c) => !page.categories.some((x) => x.colour === c))
     const cat: Category = {
-      id: newId(), name, done: false, collapsed: false, items: [],
+      id: newId(), name, done: false, collapsed: false, inClientView: clientView, items: [],
       colour: colour ?? unused ?? COLOURS[page.categories.length % COLOURS.length],
     }
     page.categories.push(cat)
@@ -195,6 +214,7 @@
   // ---- Waiting, not today, repeats ----
 
   function openMenu(anchor: Element, cat: Category, item: Item) {
+    if (clientView) return
     const r = anchor.getBoundingClientRect()
     menu = { cat, item, x: r.right, y: r.bottom }
   }
@@ -206,7 +226,7 @@
   }
 
   function toggleWaiting(item: Item) {
-    if (item.done) return
+    if (item.done || clientView) return
     item.waiting = !item.waiting
     save()
   }
@@ -231,6 +251,7 @@
 
   /** The small print after a to-do. */
   function details(item: Item): string {
+    if (clientView) return ''
     const rule = ruleFor(item)
     const parts = []
     if (rule) parts.push(`↻ ${repeatLabel(rule)}`)
@@ -240,6 +261,30 @@
       if (text) parts.push(text)
     }
     return parts.join(' · ')
+  }
+
+  // ---- Client view ----
+
+  async function toggleClientView() {
+    if (!view) return
+    if (clientView) {
+      await change('setClientView', { on: false })
+      return
+    }
+    if (locked) await open()
+    searching = false
+    menu = settings = null
+    await tick()
+    const r = document.querySelector('.eye')?.getBoundingClientRect()
+    if (r) picker = { x: document.documentElement.clientWidth - r.right, y: Math.max(r.bottom, 8) }
+  }
+
+  async function startClientView(ids: string[]) {
+    picker = null
+    notice = found = ''
+    for (const cat of page.categories) cat.inClientView = ids.includes(cat.id)
+    await change('setClientView', { on: true, page: $state.snapshot(page) })
+    scrollTo(0, 0)
   }
 
   // ---- Search and stand-up ----
@@ -297,7 +342,7 @@
   function itemKeys(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }, cat: Category, item: Item) {
     if (locked || e.isComposing) return
     const el = e.currentTarget
-    const c = page.categories.findIndex((x) => x.id === cat.id)
+    const c = shown.findIndex((x) => x.id === cat.id)
     const i = at(cat, item)
 
     if (e.key === 'Enter' && e.ctrlKey) {
@@ -340,7 +385,7 @@
       focusNeighbour(el, -1)
     } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault()
-      if (outline.move(page.categories, c, i, e.key === 'ArrowUp' ? -1 : 1)) {
+      if (outline.move(shown, c, i, e.key === 'ArrowUp' ? -1 : 1)) {
         save()
         focus(item.id)
       }
@@ -367,8 +412,10 @@
       focus(first.id)
     } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault()
-      const to = i + (e.key === 'ArrowUp' ? -1 : 1)
-      if (to < 0 || to >= page.categories.length) return
+      const at = shown.findIndex((x) => x.id === cat.id)
+      const neighbour = shown[at + (e.key === 'ArrowUp' ? -1 : 1)]
+      if (!neighbour) return
+      const to = page.categories.findIndex((x) => x.id === neighbour.id)
       const [moved] = page.categories.splice(i, 1)
       page.categories.splice(to, 0, moved)
       save()
@@ -405,6 +452,13 @@
   }
 </script>
 
+<!-- Says nothing about what it's for, as the client can see it too. -->
+{#if clientView}
+  <div class="clientbar">
+    <button aria-label="Turn off client view" onclick={toggleClientView}>Turn off</button>
+  </div>
+{/if}
+
 {#if view}
   <div class="book">
     <main class="paper" aria-label="{weekday(page.date)} {short(page.date)}">
@@ -414,12 +468,17 @@
         <Search today={view.today} onpick={showHit} onclose={() => (searching = false)} onerror={(m) => (error = m)} />
       {:else}
         <div class="toolbar">
-          <button aria-label="Search" title="Search (Ctrl+F)" onclick={() => (searching = true)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.4 15.4 L20.5 20.5" /></svg>
-          </button>
-          <button aria-label="Copy for stand-up" title="Copy for stand-up" onclick={copyStandup}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8.5 H18.5 Q20 8.5 20 10 V19 Q20 20.5 18.5 20.5 H10 Q8.5 20.5 8.5 19 V8.5 Z" /><path d="M5.5 15.5 Q4 15.5 4 14 V5 Q4 3.5 5.5 3.5 H14 Q15.5 3.5 15.5 5" /></svg>
-          </button>
+          {#if !clientView}
+            <button class="eye" aria-label="Client view" title="Client view (Ctrl+Shift+C)" aria-haspopup="dialog" disabled={locked} onclick={toggleClientView}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12 C6 6 18 6 21.5 12 C18 18 6 18 2.5 12 Z" /><circle cx="12" cy="12" r="3" /></svg>
+            </button>
+            <button aria-label="Search" title="Search (Ctrl+F)" onclick={() => (searching = true)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.4 15.4 L20.5 20.5" /></svg>
+            </button>
+            <button aria-label="Copy for stand-up" title="Copy for stand-up" onclick={copyStandup}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8.5 H18.5 Q20 8.5 20 10 V19 Q20 20.5 18.5 20.5 H10 Q8.5 20.5 8.5 19 V8.5 Z" /><path d="M5.5 15.5 Q4 15.5 4 14 V5 Q4 3.5 5.5 3.5 H14 Q15.5 3.5 15.5 5" /></svg>
+            </button>
+          {/if}
           <button class="cog" aria-label="Settings" title="Settings" aria-haspopup="dialog" onclick={(e) => {
             const r = e.currentTarget.getBoundingClientRect()
             settings = { x: document.documentElement.clientWidth - r.right, y: r.bottom }
@@ -431,7 +490,7 @@
         <header>
           <h1>{short(page.date)} - To Do</h1>
           <p>
-            {weekday(page.date)}{#if all.length}<span class="count">{doneCount} of {all.length} done{#if waitingCount}, {waitingCount} waiting{/if}</span>{/if}
+            {weekday(page.date)}{#if all.length}<span class="count">{doneCount} of {all.length} done{#if waitingCount && !clientView}, {waitingCount} waiting{/if}</span>{/if}
           </p>
         </header>
 
@@ -439,19 +498,19 @@
           {#if locked}
             A past page. Anything left open was carried forward.
             <button class="link" onclick={() => open()}>Back to today</button>
-          {:else if page.carriedFrom && page.carriedCount}
+          {:else if page.carriedFrom && page.carriedCount && !clientView}
             {page.carriedCount} brought over from {weekday(page.carriedFrom)} {short(page.carriedFrom)}
           {/if}
         </p>
 
-        {#if !locked && !page.categories.length}
+        {#if !locked && !shown.length}
           <div class="empty">
             <p>A fresh page.</p>
             <p>Start with a category, like a project, then list what needs doing.</p>
           </div>
         {/if}
 
-        {#each page.categories as cat (cat.id)}
+        {#each shown as cat (cat.id)}
           <section data-cat={cat.id} class:lifted={drag.id === cat.id} style="--marker: var(--{cat.colour})">
             <div class="row cat">
               <button class="fold" class:collapsed={cat.collapsed} aria-expanded={!cat.collapsed}
@@ -482,7 +541,7 @@
                     {#if !locked && item.text}
                       <button class="grip" tabindex="-1" aria-hidden="true" title="Drag to move (or Alt + arrows)" onpointerdown={(e) => startDrag(e, 'item', item.id, page.categories, save)}></button>
                     {/if}
-                    <Tick done={item.done} waiting={item.waiting} disabled={locked} seed={item.id} label={item.text || 'New to-do'} onclick={() => toggle(cat, item)} />
+                    <Tick done={item.done} waiting={item.waiting && !clientView} disabled={locked} seed={item.id} label={item.text || 'New to-do'} onclick={() => toggle(cat, item)} />
                     <textarea id={item.id} data-field rows="1" bind:value={item.text} readonly={locked}
                       placeholder="What needs doing?" aria-label="To-do" oninput={() => typed(item)}
                       onblur={() => !locked && dropIfBlank(cat, item)} onkeydown={(e) => itemKeys(e, cat, item)}
@@ -490,7 +549,7 @@
                     {#if details(item)}<span class="since">{details(item)}</span>{/if}
                     {#if !locked && item.text}
                       <span class="tools">
-                        <button class="x more" aria-label="Options for {item.text}" aria-haspopup="dialog" title="Waiting, not today, repeat" onclick={(e) => openMenu(e.currentTarget, cat, item)}>⋯</button>
+                        {#if !clientView}<button class="x more" aria-label="Options for {item.text}" aria-haspopup="dialog" title="Waiting, not today, repeat" onclick={(e) => openMenu(e.currentTarget, cat, item)}>⋯</button>{/if}
                         <button class="x" aria-label="Delete {item.text}" title="Delete" onclick={() => removeItem(cat, item)}>×</button>
                       </span>
                     {/if}
@@ -509,12 +568,12 @@
           {#if finished}<p class="alldone">All done. See you on the next page.</p>{/if}
           <div class="newcat">
             <button class="addcat" onclick={() => addCategory()}>+ New category</button>
-            {#each view.recentCategories as r (r.name)}
+            {#each clientView ? [] : view.recentCategories as r (r.name)}
               <button class="recent" style="--marker: var(--{r.colour})" title="Use {r.name} again"
                 onclick={() => addCategory(r.name, r.colour)}>{r.name}</button>
             {/each}
           </div>
-          {#if view.later.length || view.repeats.length}
+          {#if !clientView && (view.later.length || view.repeats.length)}
             <div class="later">
               <h2>Coming up</h2>
               <ul>
@@ -541,9 +600,12 @@
               <span><kbd>Tab</kbd> make it a sub-task</span>
               <span><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> move</span>
               <span><kbd>Ctrl</kbd> <kbd>Enter</kbd> tick off</span>
-              <span><kbd>Alt</kbd> <kbd>W</kbd> waiting</span>
-              <span><kbd>Alt</kbd> <kbd>Enter</kbd> more options</span>
-              <span><kbd>Ctrl</kbd> <kbd>F</kbd> search</span>
+              {#if !clientView}
+                <span><kbd>Alt</kbd> <kbd>W</kbd> waiting</span>
+                <span><kbd>Alt</kbd> <kbd>Enter</kbd> more options</span>
+                <span><kbd>Ctrl</kbd> <kbd>F</kbd> search</span>
+                <span><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd> client view</span>
+              {/if}
               {#if hasQuickAddKey}<span><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> quick add from any app</span>{/if}
             </p>
           {/if}
@@ -551,14 +613,16 @@
       {/if}
     </main>
 
-    <nav class="tabs" aria-label="Pages">
-      {#each view.days as day (day)}
-        <button class:current={day === page.date} aria-current={day === page.date ? 'page' : undefined} onclick={() => open(day)}>
-          <span class="wd">{day === view.today ? 'Today' : weekday(day, 'short')}</span>
-          <span>{short(day)}</span>
-        </button>
-      {/each}
-    </nav>
+    {#if !clientView}
+      <nav class="tabs" aria-label="Pages">
+        {#each view.days as day (day)}
+          <button class:current={day === page.date} aria-current={day === page.date ? 'page' : undefined} onclick={() => open(day)}>
+            <span class="wd">{day === view.today ? 'Today' : weekday(day, 'short')}</span>
+            <span>{short(day)}</span>
+          </button>
+        {/each}
+      </nav>
+    {/if}
   </div>
 {/if}
 
@@ -568,6 +632,10 @@
 
 {#if settings}
   <Settings {...settings} bind:showShortcuts onclose={() => (settings = null)} onerror={(m) => (error = m)} />
+{/if}
+
+{#if picker && view}
+  <ClientPicker categories={page.categories} {...picker} onstart={startClientView} onclose={() => (picker = null)} />
 {/if}
 
 {#if menu && view}

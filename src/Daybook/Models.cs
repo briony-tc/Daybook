@@ -18,6 +18,9 @@ public sealed class Category
     /// <summary>Only used while the category has no to-dos; otherwise it is done when they all are.</summary>
     public bool Done { get; set; }
     public bool Collapsed { get; set; }
+
+    /// <summary>Whether it can be seen in client view.</summary>
+    public bool InClientView { get; set; }
     public List<TodoItem> Items { get; set; } = [];
 
     public bool IsComplete() => Items.Count > 0 ? Items.All(i => i.Done) : Done;
@@ -51,4 +54,8 @@ public sealed record PageView(
     IReadOnlyList<DateOnly> Days,
     IReadOnlyList<RecentCategory> RecentCategories,
     IReadOnlyList<LaterEntry> Later,
-    IReadOnlyList<RepeatRule> Repeats);
+    IReadOnlyList<RepeatRule> Repeats,
+    DateOnly? ClientViewSince);
+
+/// <summary>While on, only categories picked for a client are shown. Saved as pages/client-view.json.</summary>
+public sealed record ClientView(DateOnly? Since);

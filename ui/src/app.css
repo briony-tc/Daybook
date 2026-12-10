@@ -39,6 +39,9 @@
   }
 }
 
+/* Client view: lib/desk.ts colours the desk from the categories on show. */
+:root.client { background: var(--client-desk) fixed; }
+
 * { box-sizing: border-box; }
 html { background: var(--desk); scrollbar-gutter: stable; scrollbar-color: color-mix(in srgb, var(--tab-ink) 35%, transparent) transparent; scrollbar-width: thin; }
 body { margin: 0; color: var(--ink); font: 400 18px/var(--row) 'Shantell Sans Variable', 'Segoe Print', sans-serif; user-select: none; }
@@ -140,6 +143,18 @@ kbd { font: 500 12px/1 'Segoe UI', sans-serif; padding: 2px 5px; border-radius: 
 }
 @media (max-width: 520px) { .count { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---- Client view ---- */
+.clientbar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: flex-end; height: 34px; padding: 0 16px; background: var(--client-bar); color: #fff; }
+.clientbar button { padding: 0 10px; border-radius: 6px; line-height: 24px; font-size: 14px; opacity: 0.9; }
+.clientbar button:hover { opacity: 1; background: rgb(255 255 255 / 0.18); }
+.clientbar button:focus-visible { outline-color: #fff; }
+.picker .list { max-height: 45vh; overflow-y: auto; margin: 4px 0 10px; scrollbar-width: thin; }
+.menu.picker label { padding: 2px 0; gap: 10px; }
+.menu.picker input { flex: none; width: 18px; height: 18px; margin-left: 2px; accent-color: var(--accent); }
+.picker b { min-width: 0; padding: 0 8px; border-radius: 8px 4px 9px 3px; background: var(--marker); line-height: 26px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker .chip { width: 100%; }
+.toolbar button:disabled { opacity: 0.4; }
 
 /* ---- Toolbar, search ---- */
 .toolbar { position: absolute; top: 18px; right: 29px; display: flex; gap: 2px; color: var(--pencil); }

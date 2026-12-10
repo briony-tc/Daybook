@@ -226,6 +226,55 @@ public sealed class PageStoreTests : IDisposable
         Assert.Equal(["a", "b", "c"], Texts(page));
     }
 
+    private void SaveClientPage()
+    {
+        SaveMonday(
+            new Category { Name = "Misc", Items = [Todo("private")] },
+            new Category { Name = "Acme", InClientView = true, Items = [Todo("shared")] });
+        Store.SetClientView(true);
+    }
+
+    [Fact]
+    public void Client_view_and_its_categories_last_until_turned_off()
+    {
+        SaveClientPage();
+        var page = Next();
+        Assert.Equal([false, true], page.Categories.Select(c => c.InClientView));
+        Assert.Equal(Mon, Store.Open().ClientViewSince);
+        Assert.Null(Store.SetClientView(false).ClientViewSince);
+    }
+
+    [Fact]
+    public void Client_view_wont_open_past_pages()
+    {
+        SaveClientPage();
+        Next();
+        Assert.Equal(Mon.AddDays(1), Store.Open(Mon).Page.Date);
+        Store.SetClientView(false);
+        Assert.Equal(Mon, Store.Open(Mon).Page.Date);
+    }
+
+    [Fact]
+    public void Quick_add_in_client_view_only_offers_and_uses_visible_categories()
+    {
+        SaveClientPage();
+        Assert.Equal(["Acme"], Store.TodaysCategories().Select(c => c.Name));
+        Store.QuickAdd("new", "Misc");
+        var misc = Store.Open().Page.Categories.Where(c => c.Name == "Misc").ToList();
+        Assert.Equal([("private", false), ("new", true)], misc.Select(c => (c.Items.Single().Text, c.InClientView)));
+    }
+
+    [Fact]
+    public void Returning_todos_never_land_in_a_clients_copy_of_a_private_category()
+    {
+        SaveMonday(new Category { Name = "Misc", Items = [Todo("secret"), Todo("other")] });
+        var page = Store.Open().Page;
+        page = Store.Postpone(page, page.Categories[0].Items[0].Id, Mon.AddDays(1), "e1").Page;
+        page.Categories.Insert(0, new Category { Name = "Misc", InClientView = true, Items = [Todo("shared")] });
+        Store.SetClientView(true, page);
+        Assert.Equal(["shared"], Next().Categories.Single(c => c.InClientView).Items.Select(i => i.Text));
+    }
+
     [Fact]
     public void Finished_categories_are_offered_again()
     {

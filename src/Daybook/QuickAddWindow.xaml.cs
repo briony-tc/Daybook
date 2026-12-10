@@ -20,6 +20,7 @@ public partial class QuickAddWindow : Window
     private readonly PageStore _store;
     private readonly Action _added;
     private string _category = "";
+    private bool _clientView;
 
     public QuickAddWindow(PageStore store, Action added)
     {
@@ -58,6 +59,10 @@ public partial class QuickAddWindow : Window
         Resources["Ink"] = Brush(dark ? "#e8edf6" : "#2a3052");
         Resources["Pencil"] = Brush(dark ? "#9dabbe" : "#626a86");
         Resources["Rule"] = Brush(dark ? "#4a5a6d" : "#c3cfdd");
+
+        // Don't show a client something half-typed before client view was turned on.
+        if (_clientView != _store.IsClientView) Input.Clear();
+        _clientView = _store.IsClientView;
 
         var categories = _store.TodaysCategories();
         if (categories.Count == 0) categories = [new RecentCategory("Misc", "aqua")];

@@ -9,7 +9,7 @@ export interface Repeat { kind: 'daily' | 'weekdays' | 'weekly'; day: string }
 export interface RepeatRule extends Repeat { id: string; text: string; category: string; colour: string }
 export interface LaterEntry { id: string; date: string; category: string; colour: string; items: Item[] }
 export interface SearchHit { date: string; itemId: string; category: string; text: string; done: boolean; waiting: boolean }
-export interface Category { id: string; name: string; colour: string; done: boolean; collapsed: boolean; items: Item[] }
+export interface Category { id: string; name: string; colour: string; done: boolean; collapsed: boolean; inClientView: boolean; items: Item[] }
 export interface Page { date: string; carriedFrom: string | null; carriedCount: number; categories: Category[] }
 export interface PageView {
   page: Page
@@ -19,4 +19,5 @@ export interface PageView {
   recentCategories: { name: string; colour: string }[]
   later: LaterEntry[]
   repeats: RepeatRule[]
+  clientViewSince: string | null
 }

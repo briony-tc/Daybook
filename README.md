@@ -13,6 +13,7 @@ A daily to-do notebook for Windows. Each day starts on a fresh page, with anythi
 - **Repeats:** every day, weekdays, or a day of the week.
 - **Past pages:** kept as a read-only record you can search.
 - **Copy for stand-up:** what got done, what's on today and what's waiting.
+- **Client view:** show a client only the categories you pick (Ctrl+Shift+C). The desk takes on those categories' colours while it's on.
 - **Quick add:** Ctrl+Alt+T from any app.
 
 Closing the window leaves Daybook by the clock so quick add keeps working. To quit, right-click its icon there.

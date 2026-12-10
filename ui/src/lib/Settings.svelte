@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { closeOnLeave } from './popover'
   import { call } from './bridge'
 
   interface Props { x: number; y: number; showShortcuts: boolean; onclose: () => void; onerror: (message: string) => void }
@@ -10,19 +11,12 @@
   let startup = $state<boolean | null>(null)
 
   onMount(() => {
-    const away = (e: Event) => {
-      if (!(e.target instanceof Node && el.contains(e.target))) onclose()
-    }
-    const stop = new AbortController()
-    addEventListener('pointerdown', away, { capture: true, signal: stop.signal })
-    addEventListener('scroll', away, { signal: stop.signal })
-    addEventListener('resize', away, { signal: stop.signal })
     // Asked for each time, since Windows can change it too.
     call<boolean>('getOpenAtStartup').then((on) => {
       startup = on
       box.focus()
     })
-    return () => stop.abort()
+    return closeOnLeave(el, () => onclose())
   })
 
   async function set(on: boolean) {

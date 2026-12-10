@@ -107,6 +107,9 @@ public partial class MainWindow : Window
                 return _store.SetRepeat(r.Page, r.ItemId, r.Kind, r.Day);
             case "stopRepeat":
                 return _store.StopRepeat(Args<IdArgs>(request).Id);
+            case "setClientView":
+                var c = Args<ClientViewArgs>(request);
+                return _store.SetClientView(c.On, c.Page);
             case "search":
                 return _store.Search(Args<SearchArgs>(request).Query);
             case "standup":
@@ -131,6 +134,7 @@ public partial class MainWindow : Window
     private static T Args<T>(Request request) => request.Args.Deserialize<T>(PageStore.Json)!;
 
     private sealed record OnArgs(bool On);
+    private sealed record ClientViewArgs(bool On, DayPage? Page);
     private sealed record IdArgs(string Id);
     private sealed record SearchArgs(string Query);
     private sealed record PostponeArgs(DayPage Page, string ItemId, DateOnly Date, string EntryId);
