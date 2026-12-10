@@ -9,7 +9,7 @@ A daily to-do notebook for Windows. Each day starts on a fresh page, with anythi
 - **A fresh page each day:** unfinished categories and to-dos carry over; finished ones stay behind.
 - **Categories and sub-tasks:** collapse, recolour, and drag to reorder.
 - **Tasks board:** open **Tasks** from the notebook tabs or Daybook's tray menu. Drag today's tasks between To do, In progress, Blocked and Done, or use each card's status menu.
-- **Pomodoro:** choose **Set timer** on a task card. The Pomodoro tab appears during a running or paused session and disappears when the session ends. Completed focus sessions are counted per task.
+- **Pomodoro:** use the hourglass to start a timer without assigning it, or attach it to a task or category. A category can share one timer across its tasks or get a timer per task with breaks in between. The Pomodoro tab appears only while a session is running or paused. You can turn Pomodoro off in Settings.
 - **Waiting on:** mark to-dos that are with someone else.
 - **Not today:** send a to-do to a later date.
 - **Repeats:** every day, weekdays, or a day of the week.

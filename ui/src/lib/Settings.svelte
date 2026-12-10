@@ -3,8 +3,8 @@
   import { closeOnLeave } from './popover'
   import { call } from './bridge'
 
-  interface Props { x: number; y: number; showShortcuts: boolean; onclose: () => void; onerror: (message: string) => void }
-  let { x, y, showShortcuts = $bindable(), onclose, onerror }: Props = $props()
+  interface Props { x: number; y: number; showShortcuts: boolean; pomodoroEnabled: boolean; onpomodoro: (on: boolean) => void; onclose: () => void; onerror: (message: string) => void }
+  let { x, y, showShortcuts = $bindable(), pomodoroEnabled, onpomodoro, onclose, onerror }: Props = $props()
 
   let el: HTMLDivElement
   let box: HTMLInputElement
@@ -38,5 +38,9 @@
   <label>
     <input type="checkbox" bind:checked={showShortcuts} />
     Show keyboard shortcuts on the page
+  </label>
+  <label>
+    <input type="checkbox" checked={pomodoroEnabled} onchange={(event) => onpomodoro(event.currentTarget.checked)} />
+    Enable Pomodoro timers
   </label>
 </div>
