@@ -27,6 +27,8 @@ public sealed partial class PageStore
     private string TeamsPath => Path.Combine(folder, "teams.json");
     private TeamsState LoadTeams() => Read<TeamsState>(TeamsPath) ?? new();
 
+    public int CountPendingTeamsAssignments() => IsClientView ? 0 : LoadTeams().Pending.Count;
+
     public TeamsInboxView OpenTeamsInbox()
     {
         RequirePrivateView();

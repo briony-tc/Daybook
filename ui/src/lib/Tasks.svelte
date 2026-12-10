@@ -2,10 +2,12 @@
   import { tick } from 'svelte'
   import { laneOf, lanes, type Lane } from './kanban'
   import TeamsInbox from './TeamsInbox.svelte'
+  import AssignmentBadge from './AssignmentBadge.svelte'
   import type { Category, Item, PageView } from './types'
 
-  let { categories, onadd, onedit, onmove, onremove, onpage }: {
+  let { categories, pendingTeams, onadd, onedit, onmove, onremove, onpage }: {
     categories: Category[]
+    pendingTeams: number
     onadd: (text: string, lane: Lane) => Promise<boolean>
     onedit: (category: Category, item: Item, text: string, lane: Lane) => Promise<boolean>
     onmove: (category: Category, item: Item, lane: Lane) => Promise<boolean>
@@ -83,7 +85,9 @@
     <h1>Tasks</h1>
     <div class="switch" role="group" aria-label="Tasks view">
       <button aria-pressed={tab === 'board'} onclick={() => (tab = 'board')}>Board</button>
-      <button aria-pressed={tab === 'teams'} onclick={() => (tab = 'teams')}>Teams inbox</button>
+      <button class="inbox-tab" aria-pressed={tab === 'teams'} onclick={() => (tab = 'teams')}>
+        Teams inbox <AssignmentBadge count={pendingTeams} />
+      </button>
     </div>
   </div>
 
@@ -162,6 +166,7 @@
   button, select { border: 1px solid var(--rule); border-radius: 6px; padding: 3px 8px; line-height: 1.5; font-size: 14px; }
   button:hover:not(:disabled), select:hover { border-color: var(--accent); }
   .switch button { border-color: transparent; }
+  .inbox-tab { display: inline-flex; align-items: center; gap: 5px; }
   .switch button[aria-pressed="true"], .primary { background: var(--tab); color: var(--tab-ink); border-color: transparent; font-weight: 650; }
   .board-top { margin: 13px 0; color: var(--pencil); font-size: 15px; }
   .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { call, onChanged, onShowTasks, onTeamsReady } from './lib/bridge'
+  import { call, onChanged, onShowTasks, onTeamsChanged, onTeamsReady } from './lib/bridge'
+  import AssignmentBadge from './lib/AssignmentBadge.svelte'
   import { addDays, localIso, short, weekday } from './lib/dates'
   import * as outline from './lib/outline'
   import { COLOURS, type Category, type Item, type Page, type PageView, type Repeat, type RepeatRule, type SearchHit } from './lib/types'
@@ -22,6 +23,7 @@
   let searching = $state(false)
   let tasks = $state(false)
   let applyingTeams = $state(false)
+  let pendingTeams = $state(0)
   let teamsQueued = false
   /** The month (yyyy-mm) being looked back on, if any. */
   let lookBack = $state('')
@@ -38,6 +40,7 @@
   const page = $derived(view?.page as Page)
   const locked = $derived(view?.readOnly ?? true)
   const clientView = $derived(!!view?.clientViewSince)
+  const showTeamsCount = $derived(view !== null && !clientView)
   /** The categories on show. Everything the page displays must come from here, so client view hides the rest. */
   const shown = $derived(view ? view.page.categories.filter((c) => !clientView || c.inClientView) : [])
   const all = $derived(shown.flatMap((c) => c.items))
@@ -89,6 +92,20 @@
     teamsQueued = true
     void applyTeamsChanges()
   }
+
+  async function refreshTeamsCount() {
+    if (!showTeamsCount) return
+    try {
+      pendingTeams = await call<number>('teamsCount')
+    } catch {
+      // The inbox still handles errors when the user opens it.
+    }
+  }
+
+  $effect(() => {
+    if (showTeamsCount) void refreshTeamsCount()
+    else pendingTeams = 0
+  })
 
   async function applyTeamsChanges() {
     if (!teamsQueued || applyingTeams || document.activeElement?.matches('input, textarea, select')) return
@@ -172,6 +189,7 @@
 
   onMount(() => {
     open()
+    const stopWatchingTeams = onTeamsChanged(refreshTeamsCount)
     onShowTasks(showTasks)
     onTeamsReady(queueTeamsChanges)
     queueTeamsChanges()
@@ -202,6 +220,7 @@
       if (!typing) turnPage()
       void applyTeamsChanges()
     }, 20_000)
+    return stopWatchingTeams
   })
 
   // ---- Editing ----
@@ -569,7 +588,7 @@
       <div class="rings" aria-hidden="true"></div>
 
       {#if tasks && !clientView}
-        <Tasks categories={shown} onadd={addBoardTask} onedit={editBoardTask}
+        <Tasks categories={shown} {pendingTeams} onadd={addBoardTask} onedit={editBoardTask}
           onmove={(category, item, lane) => editBoardTask(category, item, item.text, lane)}
           onremove={removeItem} onpage={(next) => { view = next }} />
       {:else if searching}
@@ -725,8 +744,8 @@
 
     {#if !clientView}
       <nav class="tabs" aria-label="Pages">
-        <button class:current={tasks} aria-current={tasks ? 'page' : undefined} onclick={showTasks}>
-          <span class="wd">Tasks</span>
+        <button class="tasks-tab" class:current={tasks} aria-current={tasks ? 'page' : undefined} onclick={showTasks}>
+          <span class="wd">Tasks</span><AssignmentBadge count={pendingTeams} />
         </button>
         {#each recentDays as day (day)}
           <button class:current={!tasks && day === page.date && !lookBack} aria-current={!tasks && day === page.date && !lookBack ? 'page' : undefined} onclick={() => { tasks = false; open(day) }}>
