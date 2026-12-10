@@ -5,13 +5,14 @@
   import AssignmentBadge from './AssignmentBadge.svelte'
   import type { Category, Item, PageView } from './types'
 
-  let { categories, pendingTeams, onadd, onedit, onmove, onremove, onpage }: {
+  let { categories, pendingTeams, onadd, onedit, onmove, onremove, onfocus, onpage }: {
     categories: Category[]
     pendingTeams: number
     onadd: (text: string, lane: Lane) => Promise<boolean>
     onedit: (category: Category, item: Item, text: string, lane: Lane) => Promise<boolean>
     onmove: (category: Category, item: Item, lane: Lane) => Promise<boolean>
     onremove: (category: Category, item: Item) => void
+    onfocus: (category: Category, item: Item) => void
     onpage: (view: PageView) => void
   } = $props()
 
@@ -120,6 +121,9 @@
                     {#each lanes as option}<option value={option.id}>{option.label}</option>{/each}
                   </select>
                   <button aria-label={'Edit ' + card.item.text} onclick={() => edit(column.id, card)}>Edit</button>
+                  {#if !card.item.done}
+                    <button aria-label={'Set timer for ' + card.item.text} onclick={() => onfocus(card.category, card.item)}>Set timer</button>
+                  {/if}
                 </div>
               </li>
             {/each}

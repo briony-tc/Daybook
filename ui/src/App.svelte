@@ -14,6 +14,9 @@
   import Settings from './lib/Settings.svelte'
   import Tick from './lib/Tick.svelte'
   import Tasks from './lib/Tasks.svelte'
+  import FocusSetup from './lib/FocusSetup.svelte'
+  import Pomodoro from './lib/Pomodoro.svelte'
+  import { loadPomodoro, remaining, savePomodoro, type FocusTask, type SessionKind } from './lib/pomodoro'
   import { setLane, type Lane } from './lib/kanban'
   import Tooltip from './lib/Tooltip.svelte'
 
@@ -22,6 +25,11 @@
   let notice = $state('')
   let searching = $state(false)
   let tasks = $state(false)
+  let pomodoro = $state(loadPomodoro())
+  let timerOpen = $state(false)
+  let timerSetup = $state<FocusTask | null>(null)
+  let clock = $state(Date.now())
+  let finishedSession = $state<{ task: FocusTask; kind: SessionKind } | null>(null)
   let applyingTeams = $state(false)
   let pendingTeams = $state(0)
   let teamsQueued = false
@@ -40,6 +48,8 @@
   const page = $derived(view?.page as Page)
   const locked = $derived(view?.readOnly ?? true)
   const clientView = $derived(!!view?.clientViewSince)
+  const showTimer = $derived(timerOpen && pomodoro.session !== null && !clientView)
+  const timeLeft = $derived(pomodoro.session ? remaining(pomodoro.session, clock) : 0)
   const showTeamsCount = $derived(view !== null && !clientView)
   /** The categories on show. Everything the page displays must come from here, so client view hides the rest. */
   const shown = $derived(view ? view.page.categories.filter((c) => !clientView || c.inClientView) : [])
@@ -80,11 +90,75 @@
     if (!view) await open()
     if (!view || clientView) return
     if (locked && !await change('open', {})) return
+    timerOpen = false
     tasks = true
     searching = false
     lookBack = ''
     menu = null
     scrollTo(0, 0)
+  }
+
+  function setupTimer(category: Category, item: Item) {
+    timerSetup = { id: item.id, title: item.text, category: category.name }
+  }
+
+  function showPomodoro() {
+    if (!pomodoro.session || clientView) return
+    timerOpen = true
+    scrollTo(0, 0)
+  }
+
+  function startSession(task: FocusTask, minutes: number, kind: SessionKind = 'focus') {
+    if (clientView) return
+    updateClock()
+    clock = Date.now()
+    const duration = minutes * 60_000
+    pomodoro.session = { task, kind, duration, clock: { endsAt: clock + duration } }
+    savePomodoro(pomodoro)
+    timerSetup = finishedSession = null
+    showPomodoro()
+    void tick().then(() => document.getElementById('pomodoro-tab')?.focus())
+  }
+
+  function endSession() {
+    const shouldRestoreFocus = timerOpen
+    pomodoro.session = null
+    timerOpen = false
+    savePomodoro(pomodoro)
+    if (shouldRestoreFocus)
+      void tick().then(() => document.querySelector<HTMLElement>('.tabs [aria-current="page"]')?.focus())
+  }
+
+  function updateClock() {
+    if (!pomodoro.session) return
+    clock = Date.now()
+    const session = pomodoro.session
+    if (remaining(session, clock) > 0) return
+    if (session.kind === 'focus')
+      pomodoro.completed[session.task.id] = (pomodoro.completed[session.task.id] ?? 0) + 1
+    finishedSession = { task: session.task, kind: session.kind }
+    endSession()
+    void call('pomodoroFinished', { focus: session.kind === 'focus' }).catch(() => {})
+  }
+
+  function pauseOrResumeSession() {
+    updateClock()
+    const session = pomodoro.session
+    if (!session) return
+    session.clock = 'pausedAt' in session.clock
+      ? { endsAt: clock + session.clock.pausedAt }
+      : { pausedAt: remaining(session, clock) }
+    savePomodoro(pomodoro)
+  }
+
+  function resetSession() {
+    updateClock()
+    const session = pomodoro.session
+    if (!session) return
+    session.clock = 'pausedAt' in session.clock
+      ? { pausedAt: session.duration }
+      : { endsAt: clock + session.duration }
+    savePomodoro(pomodoro)
   }
 
   // Apply chat changes after already posted saves and pause editing until the page comes back.
@@ -196,6 +270,10 @@
     addEventListener('focusout', () => setTimeout(applyTeamsChanges, 0))
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaint)
     addEventListener('focus', turnPage)
+    addEventListener('focus', updateClock)
+    document.addEventListener('visibilitychange', updateClock)
+    updateClock()
+    const timerTick = setInterval(updateClock, 250)
     onChanged(() => {
       if (view?.page.date === localIso()) change('open', {})
     })
@@ -205,6 +283,7 @@
       if (e.ctrlKey && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         if (clientView) return
+        timerOpen = false
         tasks = false
         menu = null
         lookBack = ''
@@ -220,7 +299,12 @@
       if (!typing) turnPage()
       void applyTeamsChanges()
     }, 20_000)
-    return stopWatchingTeams
+    return () => {
+      stopWatchingTeams()
+      clearInterval(timerTick)
+      removeEventListener('focus', updateClock)
+      document.removeEventListener('visibilitychange', updateClock)
+    }
   })
 
   // ---- Editing ----
@@ -374,6 +458,8 @@
 
   async function toggleClientView() {
     tasks = false
+    timerOpen = false
+    timerSetup = null
     if (!view) return
     if (clientView) {
       await change('setClientView', { on: false })
@@ -583,14 +669,17 @@
 {/if}
 
 {#if view}
-  <div class="book" class:task-book={tasks && !clientView} inert={applyingTeams}>
-    <main class="paper" aria-label={tasks && !clientView ? 'Tasks' : weekday(page.date) + ' ' + short(page.date)}>
+  <div class="book" class:task-book={(tasks || showTimer) && !clientView} inert={applyingTeams}>
+    <main class="paper" aria-label={showTimer ? 'Pomodoro' : tasks && !clientView ? 'Tasks' : weekday(page.date) + ' ' + short(page.date)}>
       <div class="rings" aria-hidden="true"></div>
 
-      {#if tasks && !clientView}
+      {#if showTimer && pomodoro.session}
+        <Pomodoro session={pomodoro.session} remaining={timeLeft} completed={pomodoro.completed[pomodoro.session.task.id] ?? 0}
+          onpause={pauseOrResumeSession} onreset={resetSession} onstop={endSession} />
+      {:else if tasks && !clientView}
         <Tasks categories={shown} {pendingTeams} onadd={addBoardTask} onedit={editBoardTask}
           onmove={(category, item, lane) => editBoardTask(category, item, item.text, lane)}
-          onremove={removeItem} onpage={(next) => { view = next }} />
+          onremove={removeItem} onfocus={setupTimer} onpage={(next) => { view = next }} />
       {:else if searching}
         <Search today={view.today} onpick={showHit} onclose={() => (searching = false)} onerror={(m) => (error = m)} />
       {:else if lookBack}
@@ -744,17 +833,22 @@
 
     {#if !clientView}
       <nav class="tabs" aria-label="Pages">
-        <button class="tasks-tab" class:current={tasks} aria-current={tasks ? 'page' : undefined} onclick={showTasks}>
+        {#if pomodoro.session}
+          <button id="pomodoro-tab" class="pomodoro-tab" class:current={showTimer} aria-current={showTimer ? 'page' : undefined} onclick={showPomodoro}>
+            <span class="wd">Pomodoro</span>
+          </button>
+        {/if}
+        <button class="tasks-tab" class:current={tasks && !showTimer} aria-current={tasks && !showTimer ? 'page' : undefined} onclick={showTasks}>
           <span class="wd">Tasks</span><AssignmentBadge count={pendingTeams} />
         </button>
         {#each recentDays as day (day)}
-          <button class:current={!tasks && day === page.date && !lookBack} aria-current={!tasks && day === page.date && !lookBack ? 'page' : undefined} onclick={() => { tasks = false; open(day) }}>
+          <button class:current={!showTimer && !tasks && day === page.date && !lookBack} aria-current={!showTimer && !tasks && day === page.date && !lookBack ? 'page' : undefined} onclick={() => { timerOpen = tasks = false; open(day) }}>
             <span class="wd">{day === view.today ? 'Today' : weekday(day, 'short')}</span>
             <span>{short(day)}</span>
           </button>
         {/each}
         {#if lastOlderDay}
-          <button class="earlier" class:current={!tasks && (onOlderPage || !!lookBack)} aria-label="Earlier pages" data-tip="Pages from more than a week ago" onclick={() => { tasks = false; openLookBack() }}>
+          <button class="earlier" class:current={!showTimer && !tasks && (onOlderPage || !!lookBack)} aria-label="Earlier pages" data-tip="Pages from more than a week ago" onclick={() => { timerOpen = tasks = false; openLookBack() }}>
             <span class="wd">Earlier</span>
           </button>
         {/if}
@@ -784,9 +878,24 @@
 
 <Tooltip />
 
+{#if timerSetup && !clientView}
+  <FocusSetup task={timerSetup} active={pomodoro.session} onstart={startSession} onclose={() => (timerSetup = null)} />
+{/if}
+
 <div class="toasts" aria-live="polite">
   {#if error}<div class="toast bad">{error}</div>{/if}
   {#if notice}<div class="toast">{notice}</div>{/if}
+  {#if finishedSession && !clientView}
+    {@const session = finishedSession}
+    <div class="toast pomodoro-notice">
+      <span>{session.kind === 'focus' ? 'Focus session complete.' : 'Break complete.'}</span>
+      {#if session.kind === 'focus'}
+        <button onclick={() => startSession(session.task, 5, 'shortBreak')}>5-min break</button>
+        <button onclick={() => startSession(session.task, 15, 'longBreak')}>15-min break</button>
+      {/if}
+      <button onclick={() => (finishedSession = null)}>Dismiss</button>
+    </div>
+  {/if}
   {#if undo}
     <div class="toast"><span>{undo.label}</span><button onclick={runUndo}>Undo</button></div>
   {/if}

@@ -156,6 +156,10 @@ public partial class MainWindow : Window
                 return pageChanged ? _store.Open(date) : null;
             case "teamsView":
                 return TeamsView();
+            case "pomodoroFinished":
+                if (!IsActive && !_store.IsClientView)
+                    ((App)Application.Current).ShowPomodoroFinished(Args<PomodoroArgs>(request).Focus);
+                return null;
             case "teamsCount":
                 return _store.CountPendingTeamsAssignments();
             case "teamsDecision":
@@ -214,6 +218,7 @@ public partial class MainWindow : Window
     private static T Args<T>(Request request) => request.Args.Deserialize<T>(PageStore.Json)!;
 
     private sealed record OnArgs(bool On);
+    private sealed record PomodoroArgs(bool Focus);
     private sealed record TeamsDecisionArgs(string Key, string Decision);
     private sealed record ClientViewArgs(bool On, DayPage? Page);
     private sealed record HistoryArgs(DateOnly Month);
