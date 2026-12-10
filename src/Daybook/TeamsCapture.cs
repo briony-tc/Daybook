@@ -149,7 +149,7 @@ internal sealed class TeamsCapture
         if (message["body"]?["contentType"]?.GetValue<string>() == "html")
             body = WebUtility.HtmlDecode(Html.Replace(Mention.Replace(body, " "), " "));
         var text = Spaces.Replace(body, " ").Trim();
-        var own = senderId == me;
+        var own = string.Equals(senderId, me, StringComparison.OrdinalIgnoreCase);
         DateTimeOffset.TryParse(message["createdDateTime"]?.GetValue<string>(), out var created);
         var key = Key(me, chatId, id);
 
@@ -167,8 +167,14 @@ internal sealed class TeamsCapture
             return;
         }
 
-        if (!TaskTag.IsMatch(text) || (!own && !Objects(message, "mentions")
-            .Any(mention => mention["mentioned"]?["user"]?["id"]?.GetValue<string>() == me))) return;
+        if (!TaskTag.IsMatch(text)) return;
+        var recipients = Objects(message, "mentions")
+            .Select(mention => mention["mentioned"]?["user"]?["id"]?.GetValue<string>())
+            .OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Sending an assignment to someone else must not also create a private to-do for the sender.
+        if (own ? recipients.Any(recipient => !recipients.Comparer.Equals(recipient, me)) : !recipients.Contains(me))
+            return;
 
         text = Spaces.Replace(TaskTag.Replace(text, " "), " ").Trim(' ', ':');
         if (text.Length > 0)

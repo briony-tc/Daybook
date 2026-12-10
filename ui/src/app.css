@@ -9,6 +9,9 @@
   --tab: #a9d8e3;
   --tab-alt: #bfe3ea;
   --tab-ink: #1f4753;
+  --page-tab: #e4eff1;
+  --page-tab-hover: #f0f6f7;
+  --page-tab-ink: #244550;
   --accent: #16697d;
   --shadow: 0 1px 2px rgb(30 60 75 / 0.12), 0 14px 40px rgb(30 60 75 / 0.16);
   --aqua: #a5e4ee;
@@ -28,6 +31,9 @@
     --tab: #2c6373;
     --tab-alt: #27525f;
     --tab-ink: #d3eef5;
+    --page-tab: #263d47;
+    --page-tab-hover: #324e59;
+    --page-tab-ink: #d8e8ef;
     --accent: #7fd3e6;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 40px rgb(0 0 0 / 0.35);
     --aqua: #23697a;
@@ -123,15 +129,12 @@ kbd { font: 500 12px/1 'Segoe UI', sans-serif; padding: 2px 5px; border-radius: 
 
 /* ---- Index tabs ---- */
 .tabs { position: sticky; top: 60px; flex: none; width: 86px; max-height: calc(100vh - 90px); overflow: hidden auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 6px; padding: 3px 4px 3px 0; }
-.tabs button { flex: none; display: flex; flex-direction: column; align-items: flex-start; width: 66px; padding: 6px 4px 6px 11px; font-size: 14px; line-height: 18px; color: var(--tab-ink); background: var(--tab); border-radius: 0 10px 10px 0; transition: width 0.15s ease-out; }
-.tabs button:nth-child(even) { background: var(--tab-alt); }
-.tabs button:hover { width: 74px; }
-.tabs button.current { width: 80px; background: var(--paper); color: var(--ink); }
+.tabs button { flex: none; display: flex; flex-direction: column; align-items: flex-start; width: 100%; padding: 6px 4px 6px 10px; font-size: 14px; line-height: 18px; color: var(--page-tab-ink); background: var(--page-tab); border-radius: 0 9px 9px 0; border: 1px solid transparent; border-left: 0; }
+.tabs button:hover { background: var(--page-tab-hover); }
+.tabs button.current { background: var(--paper); color: var(--ink); border-color: var(--rule); box-shadow: inset -3px 0 var(--accent); }
 .tabs button:focus-visible { outline-offset: -2px; border-radius: 0 10px 10px 0; }
-.tabs .tasks-tab { flex-direction: row; align-items: center; gap: 4px; width: 77px; }
-.tabs .tasks-tab:hover, .tabs .tasks-tab.current { width: 80px; }
-.tabs .pomodoro-tab { width: 80px; padding-left: 7px; }
-.tabs .pomodoro-tab:hover, .tabs .pomodoro-tab.current { width: 82px; }
+.tabs .tasks-tab { flex-direction: row; align-items: center; gap: 4px; }
+.tabs .pomodoro-tab { padding-left: 6px; font-size: 13px; }
 .toast.pomodoro-notice { flex-wrap: wrap; justify-content: center; }
 .wd { font-weight: 600; }
 
@@ -149,8 +152,8 @@ kbd { font: 500 12px/1 'Segoe UI', sans-serif; padding: 2px 5px; border-radius: 
 @media (max-width: 620px) {
   .paper { padding-right: 16px; padding-left: 52px; }
   .tabs { width: 70px; }
-  .tabs button { width: 58px; }
-  .tabs button:hover, .tabs button.current { width: 66px; }
+  .tabs button { padding-left: 6px; font-size: 13px; }
+  .tabs .pomodoro-tab { font-size: 11px; }
   .count, .since { font-size: 13px; }
   h1 { font-size: 27px; }
 }
