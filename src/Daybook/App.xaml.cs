@@ -77,6 +77,9 @@ public partial class App : Application
     public void ShowTrayTip() => _tray?.ShowBalloonTip(6000, "Daybook is still here",
         "It stays by the clock so quick add works. Right-click the icon to quit.", Forms.ToolTipIcon.None);
 
+    public void ShowPomodoroFinished(bool focus) => _tray?.ShowBalloonTip(6000, "Daybook",
+        focus ? "Focus session complete." : "Break complete.", Forms.ToolTipIcon.None);
+
     private void QuickAdd()
     {
         _quickAdd ??= new QuickAddWindow(_store, _window.PageChanged);

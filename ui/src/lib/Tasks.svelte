@@ -3,15 +3,18 @@
   import { laneOf, lanes, type Lane } from './kanban'
   import TeamsInbox from './TeamsInbox.svelte'
   import AssignmentBadge from './AssignmentBadge.svelte'
+  import FocusButton from './FocusButton.svelte'
   import type { Category, Item, PageView } from './types'
 
-  let { categories, pendingTeams, onadd, onedit, onmove, onremove, onpage }: {
+  let { categories, pendingTeams, pomodoroEnabled, onadd, onedit, onmove, onremove, onfocus, onpage }: {
     categories: Category[]
     pendingTeams: number
+    pomodoroEnabled: boolean
     onadd: (text: string, lane: Lane) => Promise<boolean>
     onedit: (category: Category, item: Item, text: string, lane: Lane) => Promise<boolean>
     onmove: (category: Category, item: Item, lane: Lane) => Promise<boolean>
     onremove: (category: Category, item: Item) => void
+    onfocus: (item?: Item) => void
     onpage: (view: PageView) => void
   } = $props()
 
@@ -94,7 +97,12 @@
   {#if tab === 'board'}
     <div class="board-top">
       <p>Today’s tasks</p>
-      <button class="primary" onclick={() => edit('todo')}>Add task</button>
+      <div class="board-controls">
+        {#if pomodoroEnabled}
+          <FocusButton label="Set focus timer" onclick={() => onfocus()} />
+        {/if}
+        <button class="primary" onclick={() => edit('todo')}>Add task</button>
+      </div>
     </div>
     <p class="sr-only" role="status">{notice}</p>
     <div class="board">
@@ -120,6 +128,9 @@
                     {#each lanes as option}<option value={option.id}>{option.label}</option>{/each}
                   </select>
                   <button aria-label={'Edit ' + card.item.text} onclick={() => edit(column.id, card)}>Edit</button>
+                  {#if pomodoroEnabled && !card.item.done}
+                    <span class="card-focus"><FocusButton label={'Set timer for ' + card.item.text} onclick={() => onfocus(card.item)} /></span>
+                  {/if}
                 </div>
               </li>
             {/each}
@@ -169,6 +180,7 @@
   .inbox-tab { display: inline-flex; align-items: center; gap: 5px; }
   .switch button[aria-pressed="true"], .primary { background: var(--tab); color: var(--tab-ink); border-color: transparent; font-weight: 650; }
   .board-top { margin: 13px 0; color: var(--pencil); font-size: 15px; }
+  .board-controls { display: flex; align-items: center; gap: 6px; }
   .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; }
   section { margin: 0; padding: 8px; border: 1px solid var(--rule); border-radius: 10px; background: color-mix(in srgb, var(--lane-colour) 13%, var(--paper)); min-height: 126px; }
   section.over { outline: 2px dashed var(--accent); outline-offset: -3px; }
@@ -182,6 +194,11 @@
   .category { color: var(--pencil); font-size: 12px; }
   .card-actions { flex-wrap: wrap; justify-content: flex-start; margin-top: 8px; }
   .card-actions button, .card-actions select { font-size: 12px; max-width: 100%; padding: 2px 4px; }
+  .card-focus { display: inline-flex; }
+  @media (hover: hover) {
+    .card-focus { opacity: 0; }
+    li:hover .card-focus, li:focus-within .card-focus { opacity: 1; }
+  }
   select { font-family: inherit; background: var(--paper); color: var(--ink); max-width: 100%; }
   .add-card { display: block; margin-top: 8px; color: var(--accent); border-color: transparent; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
