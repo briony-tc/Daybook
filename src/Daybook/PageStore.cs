@@ -291,7 +291,10 @@ public sealed partial class PageStore(string folder, Func<DateOnly> today)
             .ToList();
     }
 
-    /// <summary>What got done last time, what's on today, and what's waiting on others, as plain text.</summary>
+    /// <summary>
+    /// What got done last time, what's on today, and what's waiting on others, as plain text.
+    /// Each to-do goes in one section, with its sub-tasks indented beneath it.
+    /// </summary>
     public string Standup()
     {
         var current = OpenToday();
@@ -301,22 +304,72 @@ public sealed partial class PageStore(string folder, Func<DateOnly> today)
         void Section(string heading, IEnumerable<string> lines)
         {
             var list = lines.ToList();
-            if (list.Count > 0) sections.Add($"{heading}\n{string.Join('\n', list.Select(l => $"- {l}"))}");
+            if (list.Count > 0) sections.Add($"{heading}\n{string.Join('\n', list)}");
         }
 
+        IEnumerable<string> Todays(Progress progress) =>
+            Groups(current).Where(g => ProgressOf(g[0].Item) == progress).SelectMany(WithSubtasks);
+
         if (previous is not null)
-            Section($"Done {previous.Date.ToString("dddd d/M", CultureInfo.InvariantCulture)}", Finished(previous).Select(x => x.Label));
-        Section("Today", Outline(current).Where(x => x.Parent is null && !x.Item.Done && !x.Item.Waiting).Select(x => x.Label)
-            .Concat(Finished(current).Select(x => $"{x.Label} (done)")));
-        Section("Waiting on", Outline(current).Where(x => x.Item.Waiting && !x.Item.Done).Select(x => x.Label));
+            Section($"Done {previous.Date.ToString("dddd d/M", CultureInfo.InvariantCulture)}", Groups(previous).SelectMany(OnlyDone));
+        Section("Done today", Todays(Progress.Done));
+        Section("To do today", Todays(Progress.Open));
+        Section("Waiting on", Todays(Progress.Waiting));
         return string.Join("\n\n", sections);
     }
+
+    private enum Progress { Open, Waiting, Done }
+
+    private static Progress ProgressOf(TodoItem item) =>
+        item.Done ? Progress.Done : item.Waiting ? Progress.Waiting : Progress.Open;
+
+    /// <summary>Each top-level to-do, followed by its sub-tasks.</summary>
+    private static List<List<OutlineItem>> Groups(DayPage page)
+    {
+        var groups = new List<List<OutlineItem>>();
+        foreach (var x in Outline(page))
+        {
+            if (x.Parent is null) groups.Add([]);
+            groups[^1].Add(x);
+        }
+        return groups;
+    }
+
+    private static IEnumerable<string> WithSubtasks(List<OutlineItem> group) => group.Select(x =>
+    {
+        var progress = ProgressOf(x.Item);
+        // The section says how the to-do is going, so only mention sub-tasks that differ.
+        var differs = x.Parent is not null && progress != ProgressOf(x.Parent);
+        return Line(x, !differs ? "" : progress switch
+        {
+            Progress.Done => " (done)",
+            Progress.Waiting => " (waiting)",
+            _ => "",
+        });
+    });
+
+    /// <summary>What was finished, plus any unfinished to-do it was part of.</summary>
+    private static IEnumerable<string> OnlyDone(List<OutlineItem> group)
+    {
+        var lines = new List<string>();
+        var parentsAbove = 0; // going upwards, anything indented less than this is a parent of something kept
+        foreach (var x in group.AsEnumerable().Reverse())
+        {
+            if (!x.Item.Done && x.Level >= parentsAbove) continue;
+            lines.Insert(0, Line(x, x.Item.Done ? "" : " (in progress)"));
+            parentsAbove = x.Level;
+        }
+        return lines;
+    }
+
+    private static string Line(OutlineItem x, string note) =>
+        $"{new string(' ', x.Level * 4)}- {(x.Level == 0 ? x.Label : x.Item.Text.Trim())}{note}";
 
     // A finished to-do speaks for its sub-tasks.
     private static IEnumerable<OutlineItem> Finished(DayPage page) =>
         Outline(page).Where(x => x.Item.Done && x.Parent is not { Done: true });
 
-    private sealed record OutlineItem(TodoItem Item, TodoItem? Parent, string Category, string Path)
+    private sealed record OutlineItem(TodoItem Item, TodoItem? Parent, int Level, string Category, string Path)
     {
         public string Label => Category.Length == 0 ? Path : $"{Category}: {Path}";
     }
@@ -330,7 +383,7 @@ public sealed partial class PageStore(string folder, Func<DateOnly> today)
             {
                 above.RemoveAll(a => a.Depth >= item.Depth);
                 var path = string.Join(" - ", above.Append(item).Select(a => a.Text.Trim()));
-                yield return new OutlineItem(item, above.LastOrDefault(), category.Name.Trim(), path);
+                yield return new OutlineItem(item, above.LastOrDefault(), above.Count, category.Name.Trim(), path);
                 above.Add(item);
             }
         }

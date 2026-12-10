@@ -262,13 +262,54 @@ public sealed class PageStoreTests : IDisposable
     }
 
     [Fact]
-    public void Standup_covers_done_today_and_waiting()
+    public void Standup_covers_last_time_done_today_still_to_do_and_waiting()
     {
         var waiting = Todo("sign off");
         waiting.Waiting = true;
         SaveMonday(new Category { Name = "Website", Items = [Todo("export", true), Todo("zip", true, 1), Todo("report"), Todo("draft", true, 1), waiting] });
+        var page = Next();
+        page.Categories[0].Items.Add(Todo("invoice", done: true));
+        page.Categories.Add(new Category { Name = "Misc", Items = [Todo("train", done: true)] });
+        Store.Save(page);
+        Assert.Equal("Done Monday 7/12\n- Website: export\n    - zip\n- Website: report (in progress)\n    - draft\n\nDone today\n- Website: invoice\n- Misc: train\n\nTo do today\n- Website: report\n\nWaiting on\n- Website: sign off", Store.Standup());
+    }
+
+    [Fact]
+    public void Standup_lists_each_todo_once_with_its_subtasks_beneath()
+    {
+        TodoItem Waiting(TodoItem item)
+        {
+            item.Waiting = true;
+            return item;
+        }
+        SaveMonday(
+            new Category { Name = "Newsletter", Items = [Waiting(Todo("Tag manager")), Waiting(Todo("Catch up with team", depth: 1))] },
+            new Category { Name = "Website", Items = [Todo("Corrections"), Waiting(Todo("Low hours", depth: 1)), Todo("Export", true, 1), Todo("Dates", true, 2), Todo("Bug")] });
+        Assert.Equal(
+            """
+            To do today
+            - Website: Corrections
+                - Low hours (waiting)
+                - Export (done)
+                    - Dates
+            - Website: Bug
+
+            Waiting on
+            - Newsletter: Tag manager
+                - Catch up with team
+            """.ReplaceLineEndings("\n"), Store.Standup());
+    }
+
+    [Fact]
+    public void Standup_shows_only_what_was_finished_last_time()
+    {
+        SaveMonday(new Category { Name = "Website", Items =
+        [
+            Todo("a"), Todo("a1", depth: 1), Todo("a1x", true, 2), Todo("a2", depth: 1),
+            Todo("b"), Todo("b1", depth: 1), Todo("c", true),
+        ] });
         Next();
-        Assert.Equal("Done Monday 7/12\n- Website: export\n- Website: report - draft\n\nToday\n- Website: report\n\nWaiting on\n- Website: sign off", Store.Standup());
+        Assert.StartsWith("Done Monday 7/12\n- Website: a (in progress)\n    - a1 (in progress)\n        - a1x\n- Website: c\n\nTo do today\n", Store.Standup());
     }
 
     [Fact]
