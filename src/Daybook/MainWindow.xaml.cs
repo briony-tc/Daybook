@@ -156,9 +156,13 @@ public partial class MainWindow : Window
                 return pageChanged ? _store.Open(date) : null;
             case "teamsView":
                 return TeamsView();
+            case "teamsCount":
+                return _store.CountPendingTeamsAssignments();
             case "teamsDecision":
                 var decision = Args<TeamsDecisionArgs>(request);
-                return _store.DecideTeamsAssignment(decision.Key, decision.Decision);
+                var updated = _store.DecideTeamsAssignment(decision.Key, decision.Decision);
+                Web.CoreWebView2.PostWebMessageAsJson("""{"event":"teamsChanged"}""");
+                return updated;
             case "teamsOpen":
                 var key = Args<IdArgs>(request).Id;
                 var inbox = _store.OpenTeamsInbox();

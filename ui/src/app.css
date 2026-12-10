@@ -128,6 +128,8 @@ kbd { font: 500 12px/1 'Segoe UI', sans-serif; padding: 2px 5px; border-radius: 
 .tabs button:hover { width: 74px; }
 .tabs button.current { width: 80px; background: var(--paper); color: var(--ink); }
 .tabs button:focus-visible { outline-offset: -2px; border-radius: 0 10px 10px 0; }
+.tabs .tasks-tab { flex-direction: row; align-items: center; gap: 4px; width: 77px; }
+.tabs .tasks-tab:hover, .tabs .tasks-tab.current { width: 80px; }
 .wd { font-weight: 600; }
 
 /* ---- Tooltips: a swipe of highlighter ---- */

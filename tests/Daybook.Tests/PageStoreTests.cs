@@ -27,17 +27,26 @@ public sealed class PageStoreTests : IDisposable
             DateTimeOffset.UtcNow, IsOwn: false);
         Store.CaptureTeamsMessages([assignment], []);
         Assert.Single(Store.OpenTeamsInbox().Pending);
+        Assert.Equal(1, Store.CountPendingTeamsAssignments());
         Assert.Empty(Store.Open().Page.Categories);
+
+        Store.SetClientView(true);
+        Assert.Equal(0, Store.CountPendingTeamsAssignments());
+        Store.SetClientView(false);
+        Assert.Equal(1, Store.CountPendingTeamsAssignments());
 
         Store.DecideTeamsAssignment(assignment.Key, "mute");
         Store.CaptureTeamsMessages([assignment], []);
         Assert.Empty(Store.OpenTeamsInbox().Pending);
         Assert.Single(Store.OpenTeamsInbox().Muted);
+        Assert.Equal(0, Store.CountPendingTeamsAssignments());
 
         Store.DecideTeamsAssignment(assignment.Key, "unmute");
+        Assert.Equal(1, Store.CountPendingTeamsAssignments());
         Store.DecideTeamsAssignment(assignment.Key, "accept");
         Store.CaptureTeamsMessages([assignment], []);
         Assert.Empty(Store.OpenTeamsInbox().Pending);
+        Assert.Equal(0, Store.CountPendingTeamsAssignments());
         var category = Assert.Single(Store.Open().Page.Categories);
         Assert.False(category.InClientView);
         var item = Assert.Single(category.Items);
