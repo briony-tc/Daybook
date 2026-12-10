@@ -5,9 +5,24 @@ using System.Text;
 namespace Daybook;
 
 public sealed record TeamsAssignment(string Key, string ChatId, string MessageId, string Text,
-    string Sender, DateTimeOffset Created, bool IsOwn)
+    string Sender, DateTimeOffset Created, bool IsOwn, string? WebUrl = null)
 {
-    public string Link => $"https://teams.microsoft.com/l/message/{Uri.EscapeDataString(ChatId)}/{Uri.EscapeDataString(MessageId)}";
+    public string Link
+    {
+        get
+        {
+            if (Uri.TryCreate(WebUrl, UriKind.Absolute, out var link)
+                && link.Scheme == Uri.UriSchemeHttps
+                && link.Host == "teams.microsoft.com"
+                && link.IsDefaultPort && link.UserInfo.Length == 0
+                && link.AbsolutePath.StartsWith("/l/message/", StringComparison.Ordinal))
+                return link.AbsoluteUri;
+
+            // Graph can omit webUrl for chat messages, and older assignments only stored the IDs.
+            var context = Uri.EscapeDataString("""{"contextType":"chat"}""");
+            return $"https://teams.microsoft.com/l/message/{Uri.EscapeDataString(ChatId)}/{Uri.EscapeDataString(MessageId)}?context={context}";
+        }
+    }
 }
 
 public sealed record TeamsCommand(string Key, string Target, string Action, DateTimeOffset Created);

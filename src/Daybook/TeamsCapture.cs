@@ -178,7 +178,8 @@ internal sealed class TeamsCapture
 
         text = Spaces.Replace(TaskTag.Replace(text, " "), " ").Trim(' ', ':');
         if (text.Length > 0)
-            assignments.Add(new(key, chatId, id, text, sender["displayName"]?.GetValue<string>() ?? "Teams user", created, own));
+            assignments.Add(new(key, chatId, id, text, sender["displayName"]?.GetValue<string>() ?? "Teams user",
+                created, own, message["webUrl"]?.GetValue<string>()));
     }
 
     private static string Key(string account, string chat, string message) =>
