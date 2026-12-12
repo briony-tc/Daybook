@@ -106,13 +106,17 @@ public sealed class DaybookTools
                 ? Said(text)
                 : Said(JsonSerializer.Serialize(value, Json));
         }
-        catch (InvalidOperationException ex) { return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = ex.Message }] }; }
+        catch (InvalidOperationException refusal) { return Refused(refusal.Message); }
+        catch (Exception broke) { return Refused($"that didn't work: {broke.GetType().Name}: {broke.Message}"); }
     }
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private static CallToolResult Said(string text) =>
         new() { Content = [new TextContentBlock { Text = text }] };
+
+    private static CallToolResult Refused(string why) =>
+        new() { IsError = true, Content = [new TextContentBlock { Text = why }] };
 
     // ---- What each tool actually does ----
 

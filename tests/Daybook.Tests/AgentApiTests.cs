@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Daybook;
+using Daybook.Mcp;
 using Xunit;
 
 /// <summary>
@@ -54,6 +55,27 @@ public sealed class AgentApiTests : IDisposable
         var json = JsonDocument.Parse(await authorised.Content.ReadAsStringAsync()).RootElement;
         Assert.Equal("Daybook", json.GetProperty("app").GetString());
         Assert.Equal(Environment.ProcessId, json.GetProperty("pid").GetInt32());
+    }
+
+    [Fact]
+    public async Task The_note_left_beside_the_pages_tells_a_second_process_where_to_go()
+    {
+        // This is how the MCP server finds Daybook. The health call needs the token, so a probe that
+        // forgets it reports the door as shut - which is how this got missed once already.
+        var note = Path.Combine(_dir, "agent.json");
+        Assert.True(File.Exists(note), "Daybook leaves agent.json while it's open");
+        var found = await AgentEndpoint.Read(note, new HttpClient());
+        Assert.NotNull(found);
+        Assert.Equal($"http://127.0.0.1:{_api.Port}", found!.BaseUrl);
+        Assert.Equal(Environment.ProcessId, found.Pid);
+    }
+
+    [Fact]
+    public async Task A_note_from_a_crash_is_ignored_rather_than_believed()
+    {
+        var note = Path.Combine(_dir, "agent.json");
+        File.WriteAllText(note, """{ "port": 1, "token": "dead", "pid": 1, "started": "now" }""");
+        Assert.Null(await AgentEndpoint.Read(note, new HttpClient()));
     }
 
     [Fact]

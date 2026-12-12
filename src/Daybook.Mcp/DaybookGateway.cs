@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -27,8 +28,10 @@ public sealed record Change(long Seq, string What, DateOnly? Date);
 /// </summary>
 public sealed class DaybookGateway : IAsyncDisposable
 {
-    private readonly HttpClient _call = new() { Timeout = TimeSpan.FromSeconds(30) };
-    private readonly HttpClient _stream = new() { Timeout = Timeout.InfiniteTimeSpan };
+    // UseProxy off: the system's "automatically detect settings" makes the first call to a loopback
+    // port take a second or two, which is long enough to look like Daybook isn't there when it is.
+    private readonly HttpClient _call = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(30) };
+    private readonly HttpClient _stream = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = Timeout.InfiniteTimeSpan };
     private AgentEndpoint? _endpoint;
     private DateTime _endpointAt = DateTime.MinValue;
     private readonly bool _sharedWithApp;
@@ -294,10 +297,12 @@ public sealed record AgentEndpoint(string BaseUrl, string Token, int Pid)
                 $"http://127.0.0.1:{json.GetProperty("port").GetInt32()}",
                 json.GetProperty("token").GetString() ?? "",
                 json.GetProperty("pid").GetInt32());
-            // A file left behind by a crash points at nothing, so ask before believing it.
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
-            using var response = await http.GetAsync($"{endpoint.BaseUrl}/agent/health",
-                HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            // A file left behind by a crash points at nothing, so ask before believing it. The health
+            // call needs the token like everything else, or the answer is always "nobody's home".
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{endpoint.BaseUrl}/agent/health");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.Token);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             return response.IsSuccessStatusCode ? endpoint : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException
