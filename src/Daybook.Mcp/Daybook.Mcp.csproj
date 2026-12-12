@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Daybook.Mcp</RootNamespace>
+    <AssemblyName>Daybook.Mcp</AssemblyName>
+    <Description>Model Context Protocol server over Daybook's pages, so an agent can read and change your to-dos.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The tests drive the tools themselves, not the wire. -->
+    <InternalsVisibleTo Include="Daybook.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Daybook's storage. The window isn't part of it, so this server needs neither WPF nor the UI build. -->
+    <ProjectReference Include="..\Daybook.Core\Daybook.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
+    <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
+  </ItemGroup>
+
+</Project>

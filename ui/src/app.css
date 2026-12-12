@@ -101,6 +101,29 @@ li.row { margin-left: calc(26px + var(--depth) * 30px); }
 .name:focus:not(:read-only) { box-shadow: 0 2px 0 var(--ink); }
 textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; display: block; line-height: var(--row); overflow: hidden; transition: opacity 0.25s; }
 .done textarea { opacity: 0.62; }
+
+/* ---- What an agent's changes look like as they arrive ---- */
+/* The row writes itself out, caret and all, so it reads as someone typing rather than the page
+   glitching. The textarea is swapped for a span while it goes, then comes back with the real text. */
+.typed {
+  flex: 1; min-width: 0; display: block; line-height: var(--row);
+  white-space: pre-wrap; overflow-wrap: break-word;
+}
+.typed i {
+  display: inline-block; width: 2px; height: 1.05em; margin-left: 1px; vertical-align: -3px;
+  background: var(--accent); animation: caret 0.9s steps(1) infinite;
+}
+@keyframes caret { 50% { opacity: 0; } }
+/* A to-do the agent only ticked, blocked or moved: no typing, just a moment of colour. */
+.row.settled { animation: settled 1.2s ease-out; border-radius: 8px; }
+@keyframes settled {
+  0% { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+  100% { background: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .typed i { animation: none; }
+  .row.settled { animation: none; }
+}
 .since { flex: none; color: var(--pencil); font-size: 14px; padding-left: 8px; white-space: nowrap; }
 .tools { flex: none; display: flex; align-items: center; gap: 2px; height: var(--row); opacity: 0; transition: opacity 0.12s; }
 .row:hover > .tools, .row:focus-within > .tools { opacity: 1; }

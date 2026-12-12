@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -18,6 +19,13 @@ public sealed partial class PageStore(string folder, Func<DateOnly> today)
     private const int MaxSearchHits = 60;
     private static readonly string[] Colours = ["aqua", "yellow", "pink", "green", "lilac", "coral"];
 
+    /// <summary>
+    /// Raised after anything here is written. Daybook is the only thing that writes your pages, so this
+    /// catches every change - yours, quick add's, an agent's - and the agent API forwards it to whoever
+    /// is watching. Nothing here needs to watch the file system for changes of its own.
+    /// </summary>
+    public event Action<StoreChange>? Changed;
+
     // ---- Pages ----
 
     /// <summary>Opens a day, or today if no date is given. Opening today starts its page if it's new.</summary>
@@ -31,19 +39,32 @@ public sealed partial class PageStore(string folder, Func<DateOnly> today)
         var isToday = page.Date == now;
         var planner = LoadPlanner();
         return new PageView(page, !isToday, now, Days(), isToday ? RecentCategories(page) : [],
-            planner.Later.OrderBy(e => e.Date).ToList(), planner.Repeats, clientView.Since);
+            planner.Later.OrderBy(e => e.Date).ToList(), planner.Repeats, clientView.Since, Fingerprint(page));
     }
 
     /// <summary>
     /// Saves the newest page. Older ones are a finished record. It isn't always today's page:
     /// an edit can land just after midnight, before the UI has turned the page.
     /// </summary>
-    public void Save(DayPage page)
+    /// <param name="ifMatch">
+    /// The <see cref="Fingerprint"/> the caller read. When it no longer matches, someone edited the page in
+    /// the meantime, so saving over it would lose their change; the save is refused instead.
+    /// </param>
+    public void Save(DayPage page, string? ifMatch = null)
     {
         EnsureNewest(page);
+        if (ifMatch is not null && Fingerprint(Load(page.Date) ?? new DayPage { Date = page.Date }) != ifMatch)
+            throw new InvalidOperationException("Daybook changed since you read it. Read the page again, then try once more.");
         Write(page);
         KeepRepeatsInStep(page);
     }
+
+    /// <summary>
+    /// Stands in for the page's content, so a client can hand it back to show the page is as it left it.
+    /// Content rather than file bytes, so an edit that changed nothing doesn't look like one.
+    /// </summary>
+    public static string Fingerprint(DayPage page) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(page, Json)));
 
     /// <summary>Starts a fresh page, bringing over unfinished categories and their unfinished to-dos.</summary>
     public static DayPage StartPage(DateOnly date, DayPage? previous)
@@ -111,7 +132,7 @@ public sealed partial class PageStore(string folder, Func<DateOnly> today)
     /// Set when adding from client view. It settles which category to use if two share a name, so that nothing
     /// private lands where a client can see it.
     /// </param>
-    private static void AddItems(DayPage page, string category, string colour, IEnumerable<TodoItem> items, bool forClient = false)
+    private static Category AddItems(DayPage page, string category, string colour, IEnumerable<TodoItem> items, bool forClient = false)
     {
         var matches = page.Categories.Where(c => SameName(c.Name, category)).ToList();
         var target = forClient
@@ -125,6 +146,7 @@ public sealed partial class PageStore(string folder, Func<DateOnly> today)
         var existing = page.Categories.SelectMany(c => c.Items).Select(i => i.Id).ToHashSet();
         target.Items.AddRange(items.Where(i => !existing.Contains(i.Id)));
         target.Done = false;
+        return target;
     }
 
     private static bool SameName(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
@@ -247,6 +269,7 @@ public sealed partial class PageStore(string folder, Func<DateOnly> today)
     {
         if (page is not null) Save(page);
         WriteFile(ClientViewPath, new ClientView(on ? today() : null));
+        Changed?.Invoke(new StoreChange("clientView", today()));
         return Open();
     }
 
@@ -261,10 +284,30 @@ public sealed partial class PageStore(string folder, Func<DateOnly> today)
     public void QuickAdd(string text, string category)
     {
         var page = OpenToday();
-        var colour = Colours.FirstOrDefault(x => page.Categories.All(c => c.Colour != x)) ?? Colours[0];
-        AddItems(page, category, colour, [new TodoItem { Text = text.Trim(), AddedOn = today() }], forClient: IsClientView);
+        AddItems(page, category, NextColour(page), [new TodoItem { Text = text.Trim(), AddedOn = today() }], forClient: IsClientView);
         Write(page);
     }
+
+    /// <summary>
+    /// Adds one to-do to a category, making the category when it isn't there yet. Quick add and the agent API
+    /// both come through here, so they file things the same way.
+    /// </summary>
+    public Category AddTodo(DayPage page, string category, TodoItem item, string? colour = null) =>
+        AddItems(page, category, colour ?? NextColour(page), [item], forClient: IsClientView);
+
+    /// <summary>Finds a category by name, or adds an empty one under it.</summary>
+    public static Category CategoryFor(DayPage page, string name, string? colour = null)
+    {
+        var match = page.Categories.FirstOrDefault(c => SameName(c.Name, name));
+        if (match is not null) return match;
+        var created = new Category { Name = name.Trim(), Colour = colour ?? NextColour(page) };
+        page.Categories.Add(created);
+        return created;
+    }
+
+    /// <summary>A colour no category on the page is using yet, so new ones stay easy to tell apart.</summary>
+    private static string NextColour(DayPage page) =>
+        Colours.FirstOrDefault(x => page.Categories.All(c => c.Colour != x)) ?? Colours[0];
 
     // ---- Looking back ----
 
@@ -431,7 +474,11 @@ public sealed partial class PageStore(string folder, Func<DateOnly> today)
         return page;
     }
 
-    private void Write(DayPage page) => WriteFile(PathFor(page.Date), page);
+    private void Write(DayPage page)
+    {
+        WriteFile(PathFor(page.Date), page);
+        Changed?.Invoke(new StoreChange("page", page.Date));
+    }
 
     private Planner LoadPlanner() => Read<Planner>(PlannerPath) ?? new Planner();
 
@@ -439,7 +486,11 @@ public sealed partial class PageStore(string folder, Func<DateOnly> today)
 
     private ClientView LoadClientView() => Read<ClientView>(ClientViewPath) ?? new ClientView(null);
 
-    private void WritePlanner(Planner planner) => WriteFile(PlannerPath, planner);
+    private void WritePlanner(Planner planner)
+    {
+        WriteFile(PlannerPath, planner);
+        Changed?.Invoke(new StoreChange("planner", today()));
+    }
 
     private static T? Read<T>(string path) where T : class
     {

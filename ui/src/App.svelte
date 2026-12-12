@@ -7,6 +7,7 @@
   import { COLOURS, type Category, type Item, type Page, type PageView, type Repeat, type RepeatRule, type SearchHit } from './lib/types'
   import { deskColour, paintDesk } from './lib/desk'
   import { drag, startDrag } from './lib/drag.svelte'
+  import { settle, settled, typeIn, typing } from './lib/arriving.svelte'
   import ClientPicker from './lib/ClientPicker.svelte'
   import LookBack from './lib/LookBack.svelte'
   import Menu from './lib/Menu.svelte'
@@ -72,7 +73,7 @@
       searching = false
       lookBack = ''
       found = ''
-      view = next
+      show(next)
       scrollTo(0, 0)
     } catch (e) {
       error = `Couldn't open that page. ${(e as Error).message}`
@@ -282,16 +283,37 @@
   }
 
   /** Asks for a change that C# makes, such as moving a to-do to another day. */
-  async function change(method: string, args: object): Promise<boolean> {
+  async function change(method: string, args: object, byAgent = false): Promise<boolean> {
     try {
       undo = null
-      view = await call<PageView>(method, args)
+      show(await call<PageView>(method, args), byAgent)
       error = ''
       return true
     } catch (e) {
       error = `That didn't work. ${(e as Error).message}`
       return false
     }
+  }
+
+  const mark = (i: Item) => (i.done ? 'done' : i.waiting ? 'blocked' : i.inProgress ? 'progress' : 'todo')
+
+  /**
+   * Puts a fresh page on the screen. When an agent made it, whatever it wrote is typed out and
+   * whatever it only ticked gets a flash, so it's plain that the change wasn't yours.
+   */
+  function show(next: PageView, byAgent = false) {
+    const before = byAgent ? new Map(all.map((i) => [i.id, i.text + '\u0000' + mark(i)])) : null
+    view = next
+    if (!before) return
+    const written: { id: string; text: string }[] = []
+    const moved: string[] = []
+    for (const item of all) {
+      const was = before.get(item.id)
+      if (was === undefined || (was.split('\u0000')[0] ?? '') !== item.text) written.push(item)
+      else if (was.split('\u0000')[1] !== mark(item)) moved.push(item.id)
+    }
+    if (written.length) void typeIn(written)
+    if (moved.length) settle(moved)
   }
 
   /** If the app has been left open overnight, turn to the new day's page. */
@@ -327,8 +349,8 @@
     document.addEventListener('visibilitychange', updateClock)
     updateClock()
     const timerTick = setInterval(updateClock, 250)
-    onChanged(() => {
-      if (view?.page.date === localIso()) change('open', {})
+    onChanged((by) => {
+      if (view?.page.date === localIso()) change('open', {}, by === 'agent')
     })
     call<boolean>('hasQuickAddKey').then((has) => (hasQuickAddKey = has))
     addEventListener('keydown', (e) => {
@@ -815,15 +837,19 @@
             {#if !cat.collapsed}
               <ul>
                 {#each cat.items as item (item.id)}
-                  <li id="row-{item.id}" class="row" class:done={item.done} class:found={found === item.id} class:lifted={drag.id === item.id} style="--depth: {item.depth}">
+                  <li id="row-{item.id}" class="row" class:done={item.done} class:settled={settled[item.id]} class:found={found === item.id} class:lifted={drag.id === item.id} style="--depth: {item.depth}">
                     {#if !locked && item.text}
                       <button class="grip" tabindex="-1" aria-hidden="true" data-tip="Drag to move (or Alt + arrows)" onpointerdown={(e) => startDrag(e, 'item', item.id, page.categories, save)}></button>
                     {/if}
                     <Tick done={item.done} waiting={item.waiting && !clientView} disabled={locked} seed={item.id} label={item.text || 'New to-do'} onclick={() => toggle(cat, item)} />
-                    <textarea id={item.id} data-field rows="1" bind:value={item.text} readonly={locked}
-                      placeholder="What needs doing?" aria-label="To-do" oninput={() => typed(item)}
-                      onblur={() => !locked && dropIfBlank(cat, item)} onkeydown={(e) => itemKeys(e, cat, item)}
-                      onpaste={(e) => paste(e, cat, item)}></textarea>
+                    {#if typing[item.id] !== undefined}
+                      <span class="typed" aria-hidden="true">{typing[item.id]}<i></i></span>
+                    {:else}
+                      <textarea id={item.id} data-field rows="1" bind:value={item.text} readonly={locked}
+                        placeholder="What needs doing?" aria-label="To-do" oninput={() => typed(item)}
+                        onblur={() => !locked && dropIfBlank(cat, item)} onkeydown={(e) => itemKeys(e, cat, item)}
+                        onpaste={(e) => paste(e, cat, item)}></textarea>
+                    {/if}
                     {#if details(item)}<span class="since">{details(item)}</span>{/if}
                     {#if !locked && item.text}
                       <span class="tools">

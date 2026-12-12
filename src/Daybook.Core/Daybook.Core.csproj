@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Plain net10.0 on purpose: this is the pages and the daily rollover, and it has no
+         Windows in it. The window is what needs WPF, not the storage. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Daybook</RootNamespace>
+    <Description>Daybook's pages: the storage, the daily rollover, the planner.</Description>
+  </PropertyGroup>
+
+</Project>

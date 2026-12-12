@@ -68,6 +68,14 @@ You need Windows 10 or 11, the [.NET 10 SDK](https://dotnet.microsoft.com/downlo
 
 This builds Daybook and adds it to your Start menu. Run it again to update.
 
+## Agents
+
+An agent — Pi, Claude Code, Cursor, Claude Desktop — can read your pages and change them, with the same
+rules the app uses. While Daybook is open it makes every change itself, so an agent can't overwrite
+something you were doing, and it tells the agent when you tick a box. New to-dos an agent adds are
+written out on the page so you can see them arrive. You can tell it which categories it may touch.
+See [docs/agent.md](docs/agent.md).
+
 ## Your data
 
 Pages are saved only on your PC, in `%APPDATA%\Daybook\pages`: one JSON file per day, plus `planner.json` for postponed and repeating to-dos. Back up that folder.
@@ -84,6 +92,8 @@ Set the `DAYBOOK_DATA` environment variable to a scratch folder to try things wi
 
 | Folder | What's in it |
 |---|---|
-| `src/Daybook` | C# app (WPF + WebView2): the window, storage and daily rollover. Start with `PageStore.cs`. |
+| `src/Daybook` | C# app (WPF + WebView2): the window, the daily rollover and the agent door. Start with `MainWindow.xaml.cs`. |
+| `src/Daybook.Core` | The pages themselves: storage, rollover, planner. No Windows in it. Start with `PageStore.cs`. |
+| `src/Daybook.Mcp` | The MCP server an agent talks to. Start with `DaybookTools.cs`. |
 | `ui` | Svelte 5 interface. Start with `App.svelte`. |
 | `tests/Daybook.Tests` | xUnit tests. |

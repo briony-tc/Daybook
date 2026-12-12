@@ -9,4 +9,10 @@ $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::G
 $link.TargetPath = Join-Path $target 'Daybook.exe'
 $link.WorkingDirectory = $target
 $link.Save()
+
+# The agent server goes beside it: an MCP client wants one exe to start, not a build to run.
+dotnet publish "$PSScriptRoot\src\Daybook.Mcp" -c Release -o (Join-Path $target 'mcp')
+if ($LASTEXITCODE) { throw 'The agent server failed to build.' }
+
 Write-Host 'Done. Search for Daybook in the Start menu.'
+Write-Host "Agent server: $(Join-Path $target 'mcp\Daybook.Mcp.exe') - see docs\agent.md to plug one in."
