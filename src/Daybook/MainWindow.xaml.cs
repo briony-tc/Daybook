@@ -43,6 +43,23 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    /// <summary>
+    /// Puts the window where an agent's change can be seen. Windows won't hand the foreground to a
+    /// program you aren't typing into, so this raises the window to the top of the pile and takes
+    /// focus only when it's allowed to - the point is watching the to-do write itself out, not
+    /// stealing the caret from whatever you're in the middle of.
+    /// </summary>
+    public void Reveal()
+    {
+        BringToFront();
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero || GetForegroundWindow() == handle) return;
+        Topmost = true;
+        Topmost = false;
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+
     public void ShowTasks()
     {
         BringToFront();
@@ -65,7 +82,11 @@ public partial class MainWindow : Window
     {
         var result = Handle(new Request(0, method, args));
         // The agent changed the page, not the window, so the window has to be told to look again.
-        if (AgentEdits.Contains(method)) PageChanged("agent");
+        if (AgentEdits.Contains(method))
+        {
+            Reveal();
+            PageChanged("agent");
+        }
         return result;
     }).Task;
 

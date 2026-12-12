@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
@@ -90,6 +91,30 @@ public sealed class DaybookGateway : IAsyncDisposable
 
     private static T Typed<T>(JsonElement result) => result.Deserialize<T>(PageStore.Json)!;
 
+    /// <summary>
+    /// Whether a change can go through the running Daybook. If it's shut, ask it to open first: a
+    /// change an agent made is worth watching, and the app writing it onto the page is the point.
+    /// If it won't come up, the caller writes the files the way it always has.
+    /// </summary>
+    private async Task<bool> OpenedForAChange()
+    {
+        if (await Endpoint() is not null) return true;
+        if (!_sharedWithApp || DaybookIsRunning() || !File.Exists(AppExe)) return false;
+        Console.Error.WriteLine("[daybook] Daybook was closed - opening it so you can watch the change.");
+        try { Process.Start(new ProcessStartInfo(AppExe) { UseShellExecute = true }); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or UnauthorizedAccessException) { return false; }
+        for (var until = DateTime.UtcNow.AddSeconds(10); DateTime.UtcNow < until;)
+        {
+            await Task.Delay(300);
+            _endpointAt = DateTime.MinValue; // the note beside the pages is new now, so don't believe the old one
+            if (await Endpoint() is not null) return true;
+        }
+        return false;
+    }
+
+    /// <summary>The app, beside the server's own folder, which is where install.ps1 puts both.</summary>
+    private static string AppExe => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Daybook.exe"));
+
     // ---- The page, read and changed ----
 
     public async Task<PageView> Open(DateOnly? date = null) => await Endpoint() is null
@@ -98,7 +123,7 @@ public sealed class DaybookGateway : IAsyncDisposable
 
     public async Task Save(DayPage page, string? ifMatch = null)
     {
-        if (await Endpoint() is null)
+        if (!await OpenedForAChange())
         {
             if (_sharedWithApp && DaybookIsRunning()) throw Unreachable();
             Store.Save(page, ifMatch);
@@ -110,7 +135,7 @@ public sealed class DaybookGateway : IAsyncDisposable
     public async Task<PageView> Postpone(DayPage page, string itemId, DateOnly date)
     {
         var entry = Guid.NewGuid().ToString("N");
-        if (await Endpoint() is null)
+        if (!await OpenedForAChange())
         {
             if (_sharedWithApp && DaybookIsRunning()) throw Unreachable();
             return Store.Postpone(page, itemId, date, entry);
@@ -120,7 +145,7 @@ public sealed class DaybookGateway : IAsyncDisposable
 
     public async Task<PageView> BringBack(string entryId)
     {
-        if (await Endpoint() is null)
+        if (!await OpenedForAChange())
         {
             if (_sharedWithApp && DaybookIsRunning()) throw Unreachable();
             return Store.BringBack(entryId);
@@ -130,7 +155,7 @@ public sealed class DaybookGateway : IAsyncDisposable
 
     public async Task<PageView> SetRepeat(DayPage page, string itemId, string? kind, DayOfWeek day)
     {
-        if (await Endpoint() is null)
+        if (!await OpenedForAChange())
         {
             if (_sharedWithApp && DaybookIsRunning()) throw Unreachable();
             var repeat = kind is null ? (RepeatKind?)null : Enum.Parse<RepeatKind>(kind, ignoreCase: true);
@@ -141,7 +166,7 @@ public sealed class DaybookGateway : IAsyncDisposable
 
     public async Task<PageView> StopRepeat(string ruleId)
     {
-        if (await Endpoint() is null)
+        if (!await OpenedForAChange())
         {
             if (_sharedWithApp && DaybookIsRunning()) throw Unreachable();
             return Store.StopRepeat(ruleId);
