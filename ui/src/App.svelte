@@ -562,6 +562,15 @@
   /** Tabs show today and the week before it; older pages are under Earlier. */
   const weekAgo = $derived(view ? addDays(view.today, -7) : '')
   const recentDays = $derived(view?.days.filter((d) => d >= weekAgo) ?? [])
+
+  // The board shows one day at a time: the pages there are, plus the days something is postponed to,
+  // which have no page of their own until they're opened.
+  const boardDays = $derived(view
+    ? [...new Set([...view.days, view.today, ...view.later.map((e) => e.date)])]
+        .filter((d) => d >= weekAgo || d > view!.today)
+        .sort()
+        .map((d) => ({ date: d, label: d === view!.today ? `Today ${short(d)}` : `${weekday(d, 'short')} ${short(d)}` }))
+    : [])
   const lastOlderDay = $derived(view?.days.find((d) => d < weekAgo))
   const onOlderPage = $derived(!!view && view.page.date < weekAgo)
 
@@ -752,9 +761,11 @@
         <Pomodoro session={pomodoro.session} remaining={timeLeft} completed={completedFocusCount}
           onpause={pauseOrResumeSession} onreset={resetSession} onstop={endSession} onnext={nextSharedTask} />
       {:else if tasks && !clientView}
-        <Tasks categories={shown} {pendingTeams} bind:tab={tasksView} onadd={addBoardTask} onedit={editBoardTask}
+        <Tasks categories={shown} days={boardDays} day={view.page.date} locked={view.readOnly}
+          onday={(date) => void open(date)} {pendingTeams} bind:tab={tasksView} onadd={addBoardTask} onedit={editBoardTask}
           onmove={(category, item, lane) => editBoardTask(category, item, item.text, lane)}
-          onremove={removeItem} {pomodoroEnabled} onfocus={(item) => (timerSetup = 'task:' + item.id)}
+          onremove={removeItem}
+          {pomodoroEnabled} onfocus={(item) => (timerSetup = 'task:' + item.id)}
           onpage={(next) => { view = next }} />
       {:else if searching}
         <Search today={view.today} onpick={showHit} onclose={() => (searching = false)} onerror={(m) => (error = m)} />

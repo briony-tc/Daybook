@@ -203,6 +203,25 @@ public sealed class PageStoreTests : IDisposable
     }
 
     [Fact]
+    public void Opening_a_day_that_hasnt_arrived_shows_what_was_postponed_to_it()
+    {
+        SaveMonday(new Category { Name = "Website", Colour = "pink", Items = [Todo("a"), Todo("b")] });
+        var page = Store.Open().Page;
+        Store.Postpone(page, page.Categories[0].Items[0].Id, Mon.AddDays(3), "e1");
+
+        // The day picker offers Thursday because something is due then, so opening it must show that
+        // thing - today's page would look like Thursday had nothing on it at all.
+        var preview = Store.Open(Mon.AddDays(3));
+        Assert.True(preview.ReadOnly);
+        Assert.Equal(["a"], Texts(preview.Page));
+        Assert.Equal("Website", preview.Page.Categories.Single().Name);
+        Assert.Equal("pink", preview.Page.Categories.Single().Colour);
+
+        // A day with neither a page nor anything postponed is still today's page, as it always was.
+        Assert.Equal(Mon, Store.Open(Mon.AddDays(9)).Page.Date);
+    }
+
+    [Fact]
     public void Daily_repeat_comes_back_after_its_done_but_never_doubles_up()
     {
         SaveMonday(new Category { Name = "Misc", Items = [Todo("emails")] });

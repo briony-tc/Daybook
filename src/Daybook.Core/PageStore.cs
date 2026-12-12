@@ -35,11 +35,29 @@ public sealed partial class PageStore(string folder, Func<DateOnly> today)
         var current = OpenToday();
         var clientView = LoadClientView();
         if (clientView.Since is not null) date = null; // past pages could show other clients
-        var page = date is { } d && d != now ? Load(d) ?? current : current;
-        var isToday = page.Date == now;
         var planner = LoadPlanner();
+        var page = date is { } d && d != now ? Load(d) ?? LaterPage(d, planner) ?? current : current;
+        var isToday = page.Date == now;
         return new PageView(page, !isToday, now, Days(), isToday ? RecentCategories(page) : [],
             planner.Later.OrderBy(e => e.Date).ToList(), planner.Repeats, clientView.Since, Fingerprint(page));
+    }
+
+    /// <summary>
+    /// A day you postponed something to has no page of its own yet, and opening it should show that
+    /// something rather than today's page. Nothing here is written back: it isn't the newest page.
+    /// </summary>
+    private static DayPage? LaterPage(DateOnly date, Planner planner)
+    {
+        var entries = planner.Later.Where(e => e.Date == date).ToList();
+        if (entries.Count == 0) return null;
+        var page = new DayPage { Date = date };
+        foreach (var group in entries.GroupBy(e => e.Category))
+        {
+            var category = new Category { Name = group.Key, Colour = group.First().Colour };
+            category.Items.AddRange(group.SelectMany(e => e.Items));
+            page.Categories.Add(category);
+        }
+        return page;
     }
 
     /// <summary>
