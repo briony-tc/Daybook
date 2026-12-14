@@ -22,3 +22,7 @@ TestResults/
 # System files
 Thumbs.db
 Desktop.ini
+
+# stray test scratch dirs
+SERSORIAL*/
+db-wait-*/

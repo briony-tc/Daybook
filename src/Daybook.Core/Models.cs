@@ -48,7 +48,12 @@ public sealed class TodoItem
 
 public sealed record RecentCategory(string Name, string Colour);
 
+/// <summary>Something under the pages folder was written, and what it was.</summary>
+public sealed record StoreChange(string What, DateOnly Date);
+
 /// <summary>Everything the UI needs to show one page.</summary>
+/// <param name="Etag">Changes whenever the page's content does. Send it back with a save to prove
+/// nobody edited the page in between. See <see cref="PageStore.Save"/>.</param>
 public sealed record PageView(
     DayPage Page,
     bool ReadOnly,
@@ -57,7 +62,8 @@ public sealed record PageView(
     IReadOnlyList<RecentCategory> RecentCategories,
     IReadOnlyList<LaterEntry> Later,
     IReadOnlyList<RepeatRule> Repeats,
-    DateOnly? ClientViewSince);
+    DateOnly? ClientViewSince,
+    string Etag);
 
 /// <summary>While on, only categories picked for a client are shown. Saved as pages/client-view.json.</summary>
 public sealed record ClientView(DateOnly? Since);

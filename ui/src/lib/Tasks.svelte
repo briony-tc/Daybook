@@ -6,8 +6,11 @@
   import FocusButton from './FocusButton.svelte'
   import type { Category, Item, PageView } from './types'
 
-  let { categories, pendingTeams, pomodoroEnabled, tab = $bindable(), onadd, onedit, onmove, onremove, onfocus, onpage }: {
+  let { categories, days, day, locked, pendingTeams, pomodoroEnabled, tab = $bindable(), onadd, onedit, onmove, onremove, onday, onfocus, onpage }: {
     categories: Category[]
+    days: { date: string; label: string }[]
+    day: string
+    locked: boolean
     pendingTeams: number
     pomodoroEnabled: boolean
     tab: 'board' | 'teams'
@@ -15,6 +18,7 @@
     onedit: (category: Category, item: Item, text: string, lane: Lane) => Promise<boolean>
     onmove: (category: Category, item: Item, lane: Lane) => Promise<boolean>
     onremove: (category: Category, item: Item) => void
+    onday: (date: string) => void
     onfocus: (item: Item) => void
     onpage: (view: PageView) => void
   } = $props()
@@ -152,11 +156,21 @@
 <div class="tasks">
   <div class="heading">
     <h1>Tasks</h1>
-    <div class="switch" role="group" aria-label="Tasks view">
-      <button aria-pressed={tab === 'board'} onclick={() => (tab = 'board')}>Board</button>
-      <button class="inbox-tab" aria-pressed={tab === 'teams'} onclick={() => (tab = 'teams')}>
-        Teams inbox <AssignmentBadge count={pendingTeams} />
-      </button>
+    <div class="heading-right">
+      <label class="day-pick">
+        <span>Day</span>
+        <select value={day} aria-label="Which day's tasks to show" onchange={(event) => onday(event.currentTarget.value)}>
+          {#each days as option (option.date)}
+            <option value={option.date} selected={option.date === day}>{option.label}</option>
+          {/each}
+        </select>
+      </label>
+      <div class="switch" role="group" aria-label="Tasks view">
+        <button aria-pressed={tab === 'board'} onclick={() => (tab = 'board')}>Board</button>
+        <button class="inbox-tab" aria-pressed={tab === 'teams'} onclick={() => (tab = 'teams')}>
+          Teams inbox <AssignmentBadge count={pendingTeams} />
+        </button>
+      </div>
     </div>
   </div>
 
@@ -173,20 +187,22 @@
           </div>
           {#if editor?.lane === column.id && !editor.id}
             {@render inlineEditor('New task in ' + column.label)}
-          {:else}
+          {:else if !locked}
             <button id={'board-add-' + column.id} class="add-card" aria-label={'Add task to ' + column.label}
               disabled={saving} onclick={() => edit(column.id)}>+ Add task</button>
           {/if}
           <ul>
             {#each matches as card (card.item.id)}
               {@const id = card.item.id}
-              <li class:dragging={drag?.id === id} onpointerdown={(event) => grab(event, id)}
-                oncontextmenu={(event) => { event.preventDefault(); openMenu(id) }}>
+              <li class:dragging={drag?.id === id} onpointerdown={(event) => { if (!locked) grab(event, id) }}
+                oncontextmenu={(event) => { event.preventDefault(); if (!locked) openMenu(id) }}>
                 <div class="card-top">
                   <p class="category">{card.category.name || 'Uncategorised'}</p>
-                  <span class="drag-handle" aria-hidden="true">⠿</span>
+                  {#if !locked}<span class="drag-handle" aria-hidden="true">⠿</span>{/if}
                 </div>
-                {#if editor?.id === id}
+                {#if locked}
+                  <p class="task-title">{card.item.text}</p>
+                {:else if editor?.id === id}
                   {@render inlineEditor('Edit ' + card.item.text)}
                 {:else}
                   <button class="task-title" id={'board-title-' + id} aria-label={'Edit ' + card.item.text}
@@ -294,6 +310,9 @@
   .delete-confirm p { font-size: 13px; line-height: 1.45; margin-bottom: 5px; }
   .danger { background: var(--coral); color: var(--ink); font-weight: 650; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .heading-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .day-pick { display: inline-flex; align-items: center; gap: 6px; color: var(--pencil); font-size: 13px; }
+  .day-pick select { font-family: inherit; background: var(--paper); color: var(--ink); }
   @container (max-width: 800px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @container (max-width: 390px) { .board { grid-template-columns: minmax(0, 1fr); } }
 </style>

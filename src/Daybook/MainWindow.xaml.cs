@@ -43,6 +43,23 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    /// <summary>
+    /// Puts the window where an agent's change can be seen. Windows won't hand the foreground to a
+    /// program you aren't typing into, so this raises the window to the top of the pile and takes
+    /// focus only when it's allowed to - the point is watching the to-do write itself out, not
+    /// stealing the caret from whatever you're in the middle of.
+    /// </summary>
+    public void Reveal()
+    {
+        BringToFront();
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero || GetForegroundWindow() == handle) return;
+        Topmost = true;
+        Topmost = false;
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+
     public void ShowTasks()
     {
         BringToFront();
@@ -50,8 +67,34 @@ public partial class MainWindow : Window
             Web.CoreWebView2?.PostWebMessageAsJson("""{"event":"tasks"}""");
     }
 
-    /// <summary>Tells the UI that a to-do was added from outside it.</summary>
-    public void PageChanged() => Web.CoreWebView2?.PostWebMessageAsJson("""{"event":"changed"}""");
+    /// <summary>
+    /// Tells the UI to look at the page again, and who changed it: an agent's edits are written out
+    /// on the page so it's obvious where they came from, quick add's aren't.
+    /// </summary>
+    public void PageChanged(string by = "ui") => Web.CoreWebView2?.PostWebMessageAsJson(
+        by == "ui" ? """{"event":"changed"}""" : $$"""{"event":"changed","by":"{{by}}"}""");
+
+    /// <summary>
+    /// An agent's request, run on the UI thread next to the window's own commands. Daybook stays the only
+    /// thing that writes your pages, so the window can simply redraw whatever the agent did.
+    /// </summary>
+    internal Task<object?> HandleAgent(string method, JsonElement args) => Dispatcher.InvokeAsync(() =>
+    {
+        var result = Handle(new Request(0, method, args));
+        // The agent changed the page, not the window, so the window has to be told to look again.
+        if (AgentEdits.Contains(method))
+        {
+            Reveal();
+            PageChanged("agent");
+        }
+        return result;
+    }).Task;
+
+    /// <summary>The requests that change what's on show, so the window redraws after one of them.</summary>
+    private static readonly HashSet<string> AgentEdits = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "save", "postpone", "bringBack", "setRepeat", "stopRepeat", "setClientView", "teamsApply", "teamsDecision",
+    };
 
     private async Task StartAsync()
     {
@@ -177,7 +220,17 @@ public partial class MainWindow : Window
             case "open":
                 return _store.Open(Args<OpenArgs>(request).Date);
             case "save":
-                _store.Save(Args<DayPage>(request));
+                // The window sends the page itself. An agent sends { page, ifMatch }, so a save based on a
+                // stale read is refused instead of quietly landing on top of your edit.
+                if (request.Args.ValueKind is JsonValueKind.Object && request.Args.TryGetProperty("page", out _))
+                {
+                    var guarded = Args<GuardedSave>(request);
+                    _store.Save(guarded.Page, guarded.IfMatch);
+                }
+                else
+                {
+                    _store.Save(Args<DayPage>(request));
+                }
                 return null;
             case "postpone":
                 var p = Args<PostponeArgs>(request);
@@ -221,6 +274,7 @@ public partial class MainWindow : Window
     private sealed record PomodoroArgs(bool Focus);
     private sealed record TeamsDecisionArgs(string Key, string Decision);
     private sealed record ClientViewArgs(bool On, DayPage? Page);
+    private sealed record GuardedSave(DayPage Page, string? IfMatch);
     private sealed record HistoryArgs(DateOnly Month);
     private sealed record IdArgs(string Id);
     private sealed record SearchArgs(string Query);

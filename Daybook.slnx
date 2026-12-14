@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Daybook.Core/Daybook.Core.csproj" />
     <Project Path="src/Daybook/Daybook.csproj" />
+    <Project Path="src/Daybook.Mcp/Daybook.Mcp.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Daybook.Tests/Daybook.Tests.csproj" />

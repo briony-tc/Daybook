@@ -17,6 +17,7 @@ public partial class App : Application
     private PageStore _store = null!;
     private MainWindow _window = null!;
     private QuickAddWindow? _quickAdd;
+    private AgentApi? _agent;
 
     public bool IsQuitting { get; private set; }
 
@@ -51,6 +52,12 @@ public partial class App : Application
         _store = new PageStore(Path.Combine(dataDir, "pages"), () => DateOnly.FromDateTime(DateTime.Now));
         _window = new MainWindow(_store, dataDir, cacheDir);
         MainWindow = _window;
+
+        // Agents come in through here, and leave by it too: Daybook stays the one that writes, so nothing
+        // can be changed behind its back. Null if no port could be had - Daybook carries on regardless.
+        var feed = new ChangeFeed();
+        _store.Changed += change => feed.Publish(change.What, change.Date);
+        _agent = AgentApi.Start(feed, dataDir, _window.HandleAgent);
         if (_showSignal is not null)
             ThreadPool.RegisterWaitForSingleObject(_showSignal,
                 (_, _) => Dispatcher.BeginInvoke(_window.BringToFront), null, Timeout.Infinite, executeOnlyOnce: false);
@@ -63,6 +70,7 @@ public partial class App : Application
     public void Quit()
     {
         IsQuitting = true;
+        _agent?.DisposeAsync();
         _tray?.Dispose();
         _hotkeyWindow?.Dispose();
         Shutdown();
@@ -82,7 +90,7 @@ public partial class App : Application
 
     private void QuickAdd()
     {
-        _quickAdd ??= new QuickAddWindow(_store, _window.PageChanged);
+        _quickAdd ??= new QuickAddWindow(_store, () => _window.PageChanged());
         _quickAdd.Open();
     }
 
